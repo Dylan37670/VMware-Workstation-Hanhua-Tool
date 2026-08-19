@@ -1,0 +1,9 @@
+# 统一换行处理
+* text=auto
+
+# PowerShell 脚本保持 CRLF(Windows 习惯), 防止 git 改动导致编码问题
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+
+# 文档
+*.md text eol=lf
