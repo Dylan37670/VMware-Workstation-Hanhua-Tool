@@ -249,7 +249,7 @@ function Invoke-Restore {
             Write-Log '已还原语言偏好设置 preferences.ini。'
         } catch { Write-Log "警告: 还原 preferences.ini 失败(不影响语言文件): $($_.Exception.Message)" }
     }
-    return "已恢复原状(英文/原界面), 来自备份: $($b.Name)。"
+    return '已恢复英文界面。'
 }
 
 # =====================================================================
@@ -329,10 +329,12 @@ function Invoke-Hanhua {
 
     Set-PrefLocale $Script:LocaleDir
 
-    $note = ''
-    if ($label -eq '26H1') { $note = "`n提示: 26H1 使用的也是同一套方案(Kuroba-Sayuki 标注已测试可用), 若个别新界面无翻译属正常现象。" }
-    return ("汉化完成! $sourceNote`n`n请完全退出 VMware 后重新启动, 界面即为简体中文:`n" +
-            "若仍是英文, 请确认 %APPDATA%\VMware\preferences.ini 中存在 pref.locale = `"$($Script:LocaleDir)`" 后重试。$note")
+    # 详细信息写入日志, 弹窗只保留一句话
+    if ($label -eq '26H1') {
+        Write-Log '提示: 26H1 使用同一套方案(Kuroba-Sayuki 标注已测试可用), 若个别新界面无翻译属正常现象。'
+    }
+    Write-Log '提示: 若仍是英文, 请确认 preferences.ini 中存在 pref.locale = "zh_CN" 后重试。'
+    return '汉化完成！请重启 VMware，界面即为简体中文。'
 }
 
 # =====================================================================
