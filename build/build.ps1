@@ -4,7 +4,7 @@
 #  用法(仓库根目录):
 #     powershell -ExecutionPolicy Bypass -File build/build.ps1
 #  产物: release/VMwareWorkstation汉化一键工具.bat (单文件, 语言包内嵌, 纯离线)
-#  语言包: 从 Hermione027 的 GitHub Release 下载 zh_CN.zip (Apache-2.0)
+#  语言包: 官方 17.6.4 提取 (优先 build/zh_CN_pack.zip, 否则自动从已安装的 17.x 提取)
 # =====================================================================
 $ErrorActionPreference = 'Stop'
 
@@ -13,24 +13,41 @@ $SrcPs1   = Join-Path $RepoRoot 'src\vmware_zhcn_tool.ps1'
 $PackZip  = Join-Path $RepoRoot 'build\zh_CN_pack.zip'
 $ReleaseDir = Join-Path $RepoRoot 'release'
 $OutBat   = Join-Path $ReleaseDir 'VMwareWorkstation汉化一键工具.bat'
-$PackUrl  = 'https://github.com/Hermione027/VMware-Workstation-Pro-25H2-zh_CN/releases/download/Luo/zh_CN.zip'
 
 if (-not (Test-Path $SrcPs1)) { throw "未找到源码: $SrcPs1" }
 
-# ---------- 1) 语言包 ----------
+# ---------- 1) 语言包(官方 17.6.4 提取) ----------
 if (-not (Test-Path $PackZip)) {
-    Write-Host "下载语言包 (Apache-2.0, 来自 Hermione027 Release):"
-    Write-Host "  $PackUrl"
-    try {
-        Invoke-WebRequest -Uri $PackUrl -OutFile $PackZip -UseBasicParsing -TimeoutSec 180
-    } catch {
-        Write-Host "下载失败: $($_.Exception.Message)" -ForegroundColor Red
-        Write-Host "请手动下载 zh_CN.zip 后放到: $PackZip" -ForegroundColor Yellow
+    Write-Host "未找到 build/zh_CN_pack.zip, 尝试从已安装的 VMware 17.x 提取官方语言包..."
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $found = $null
+    foreach ($d in @('C:\Program Files (x86)\VMware\VMware Workstation',
+                     'C:\Program Files\VMware\VMware Workstation',
+                     'C:\Program Files (x86)\VMware\VMware Workstation Pro',
+                     'C:\Program Files\VMware\VMware Workstation Pro')) {
+        if (Test-Path (Join-Path $d 'messages\zh_CN\vmappsdk-zh_CN.dll')) { $found = Join-Path $d 'messages\zh_CN'; break }
+    }
+    if (-not $found) {
+        Write-Host "错误: 找不到官方语言包。" -ForegroundColor Red
+        Write-Host "请任选其一:" -ForegroundColor Yellow
+        Write-Host "  a) 安装官方 VMware Workstation 17.6.4, 然后重试本脚本(自动提取)" -ForegroundColor Yellow
+        Write-Host "  b) 手动把 17.6.4 安装目录 messages\zh_CN\ 下的三个文件打成 zip, 放到: $PackZip" -ForegroundColor Yellow
         exit 1
     }
-    $len = (Get-Item $PackZip).Length
-    if ($len -lt 100KB) { throw "语言包异常(过小): $len bytes" }
-    Write-Host "  下载完成: $len bytes"
+    $z = [System.IO.Compression.ZipFile]::Open($PackZip, 'Create')
+    $okAll = $true
+    foreach ($f in @('vmappsdk-zh_CN.dll', 'vmui-zh_CN.dll', 'vmware.vmsg')) {
+        $src = Join-Path $found $f
+        if (-not (Test-Path $src)) { $okAll = $false; break }
+        $e = $z.CreateEntry($f)
+        $es = $e.Open()
+        $fs = [IO.File]::OpenRead($src)
+        $fs.CopyTo($es)
+        $fs.Close(); $es.Close()
+    }
+    $z.Dispose()
+    if (-not $okAll) { throw "提取失败: $found 缺少必要语言文件" }
+    Write-Host "  已从 $found 提取官方语言包 ($((Get-Item $PackZip).Length) bytes)"
 } else {
     Write-Host "使用已存在的语言包: $PackZip"
 }
@@ -99,4 +116,4 @@ $sz = [Math]::Round((Get-Item $OutBat).Length / 1MB, 2)
 Write-Host ""
 Write-Host "构建完成: $OutBat ($sz MB)" -ForegroundColor Green
 Write-Host "用法: 把该 bat 放到 VMware 安装根目录, 双击运行, 点 [一键汉化]。"
-Write-Host "注意: 产物内含 Apache-2.0 语言包(源自 VMware 17.6.4), 分发请遵守 NOTICE.md。"
+Write-Host "注意: 产物内含语言包(提取自 VMware 官方 17.6.4, 版权归 VMware/Broadcom, 仅供个人学习), 分发请遵守 NOTICE.md。"

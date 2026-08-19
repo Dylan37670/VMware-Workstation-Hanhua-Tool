@@ -1,17 +1,17 @@
 ﻿#Requires -Version 5.0
 # =====================================================================
-#  VMware Workstation 汉化一键工具 - 内核脚本 (v4)
+#  VMware Workstation 汉化一键工具 - 内核脚本 (v5)
 #  仓库: https://github.com/<your-name>/VMware-Workstation-Hanhua-Tool
 #  原理(社区已验证, 适用于 25H2 / 25H2u1 / 26H1 等新命名体系版本):
-#    1) 把旧版(17.6.4)提取的中文语言文件放入安装目录 messages\zh_CN\
+#    1) 把旧版(17.6.4)的中文语言文件放入安装目录 messages\zh_CN\
 #       (vmappsdk-zh_CN.dll / vmui-zh_CN.dll / vmware.vmsg)
 #    2) 在 %APPDATA%\VMware\preferences.ini 设置 pref.locale = "zh_CN"
 #    3) 重启 VMware
 #  语言包来源: 仅使用打包在 bat 内的内置语言包, 全程离线, 不联网。
-#  内置语言包出处: https://github.com/Hermione027/VMware-Workstation-Pro-25H2-zh_CN
-#    (Apache-2.0, 语言文件提取自 VMware Workstation 17.6.4, 版权归 VMware/Broadcom)
-#  方法参考: https://github.com/Kuroba-Sayuki/VMware-Workstation-Chinese-Localization
-#    (仅参考其思路, 未分发其任何文件; 其仓库禁止二次分发)
+#  内置语言包: 提取自 VMware Workstation 官方安装包 17.6.4-24832109
+#    (安装目录 messages\zh_CN\ 三件套, 版权归 VMware/Broadcom, 仅供个人学习研究)
+#  方案参考: 社区项目 Hermione027 / Kuroba-Sayuki 的思路与验证
+#    (本项目未分发上述项目的任何文件)
 #  本脚本通常由 .bat 启动器调用; 也支持自动化模式: $env:VMW_AUTO=hanhua/restore
 # =====================================================================
 param([string]$Auto = '')

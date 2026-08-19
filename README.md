@@ -5,13 +5,14 @@ VMware Workstation Pro **25H2 / 25H2u1 / 26H1**（Broadcom 新命名体系）移
 > ⚠️ **免责声明**
 >
 > - 本项目与 VMware / Broadcom **无任何关联**，未获得其官方认可。
-> - 内置语言文件**提取自 VMware Workstation 17.6.4**（版权归 VMware / Broadcom），由社区项目 [Hermione027/VMware-Workstation-Pro-25H2-zh_CN](https://github.com/Hermione027/VMware-Workstation-Pro-25H2-zh_CN) 以 **Apache-2.0** 许可整理发布。
-> - 请**仅用于个人学习研究**；请遵守 VMware EULA 及相关作者许可。若构成侵权，请联系仓库作者删除。
+> - 内置语言文件**提取自 VMware Workstation 官方安装包 17.6.4 (24832109)**（`messages\zh_CN` 三件套），**版权归 VMware / Broadcom**。
+> - 请**仅用于个人学习研究**，遵守 VMware EULA；若构成侵权，请联系仓库作者删除。
 > - 汉化属于「旧版翻译过渡方案」：25H2/26H1 **新增功能的界面没有对应中文翻译**，会显示英文，属正常现象。
 
 ## 特性
 
 - ✅ **纯离线**：语言包直接打包进 `.bat`，运行时零网络请求
+- ✅ **官方语言包**：内置语言文件提取自 VMware 官方 17.6.4 安装包，非第三方打包
 - ✅ **自动检测版本**：25H2 / 25H2u1 / 26H1 / 17.x 自动识别
 - ✅ **一键汉化**：自动备份 → 写入 `messages\zh_CN` → 设置 `pref.locale`，重启即中文
 - ✅ **一键恢复**：从备份完整还原（自动选择「未汉化」状态的最近备份）
@@ -44,10 +45,8 @@ pref.locale = "zh_CN"
 |---|---|---|
 | 25H2 (25.0.0) | ✅ | 已实测 |
 | 25H2u1 (25.0.1) | ✅ | 语言包作者标注适用 |
-| 26H1 (26.0.x) | ✅ | Kuroba-Sayuki 标注已测试可用 |
+| 26H1 (26.0.x) | ✅ | 已实测 |
 | 17.x | 无需汉化 | 官方自带中文 |
-
-> 25H2u1 也可使用社区专用汉化补丁（[卡饭](https://bbs.kafan.cn/thread-2285802-1-1.html) / [无忧启动](https://bbs.wuyou.net/forum.php?mod=viewthread&tid=449934)），若界面异常请恢复后更换。
 
 ## 快速开始
 
@@ -63,12 +62,11 @@ pref.locale = "zh_CN"
 ### 方式二：从源码构建
 
 ```powershell
-# 需要联网（仅构建时需要，产物运行时离线）
 ./build/build.ps1
 # 产物: release/VMwareWorkstation汉化一键工具.bat
 ```
 
-构建脚本会从 [Hermione027 的 Release](https://github.com/Hermione027/VMware-Workstation-Pro-25H2-zh_CN/releases/tag/Luo) 下载语言包（Apache-2.0），再与源码合并生成单文件工具。
+构建脚本使用**官方 17.6.4 提取的语言包**：优先用仓库内 `build/zh_CN_pack.zip`（官方真品，哈希已验证）；若不存在，自动从已安装的 VMware 17.x 的 `messages\zh_CN\` 提取打包；两者皆无则提示如何准备。
 
 ## 自动化模式（可选）
 
@@ -92,7 +90,8 @@ VMware-Workstation-Hanhua-Tool/
 ├── src/
 │   └── vmware_zhcn_tool.ps1        # 工具内核（PowerShell）
 ├── build/
-│   └── build.ps1                   # 构建脚本（下载语言包 + 生成单文件 bat）
+│   ├── build.ps1                   # 构建脚本（生成单文件 bat）
+│   └── zh_CN_pack.zip              # 官方语言包（不入库，构建时准备/自动提取）
 └── release/                        # 构建产物（不入库）
     └── VMwareWorkstation汉化一键工具.bat
 ```
@@ -114,14 +113,17 @@ A：翻译取自 17.6.4，新版本新增功能没有对应翻译，会回退英
 **Q：恢复功能可靠吗？**
 A：每次汉化前都会把整个 `messages` 目录与 `preferences.ini` 备份到安装目录下的 `vmware_zhcn_backup_时间戳` 文件夹；恢复时自动选择最近一次「未汉化」状态的备份。
 
+**Q：内置语言包和网上的汉化包有什么区别？**
+A：网上的第三方汉化包（如 Hermione027、Kuroba-Sayuki、52pojie 等）经哈希比对，**没有一套是完整的官方 17.6.4 真品**（各自混入了其他 17.x 的文件）。本项目内置包**逐文件与官方 17.6.4 安装目录哈希一致**，来源可验证。
+
 ## 致谢
 
-- [Hermione027/VMware-Workstation-Pro-25H2-zh_CN](https://github.com/Hermione027/VMware-Workstation-Pro-25H2-zh_CN) — 内置语言包来源（Apache-2.0）
-- [Kuroba-Sayuki/VMware-Workstation-Chinese-Localization](https://github.com/Kuroba-Sayuki/VMware-Workstation-Chinese-Localization) — 方案思路参考（未分发其文件）
-- 卡饭论坛 / 无忧启动论坛 / 52pojie — 25H2u1 汉化补丁与社区经验
-- VMware / Broadcom — 产品与原始语言资源（版权归其所有）
+- **语言文件**：提取自 VMware Workstation 官方安装包 17.6.4 (24832109)，版权归 VMware / Broadcom
+- [Hermione027/VMware-Workstation-Pro-25H2-zh_CN](https://github.com/Hermione027/VMware-Workstation-Pro-25H2-zh_CN) — 汉化方案思路参考（本项目未分发其文件）
+- [Kuroba-Sayuki/VMware-Workstation-Chinese-Localization](https://github.com/Kuroba-Sayuki/VMware-Workstation-Chinese-Localization) — 汉化方案思路参考（本项目未分发其文件，其仓库声明禁止二次分发）
+- 卡饭论坛 / 无忧启动论坛 / 52pojie — 社区经验与 25H2u1 汉化补丁
 
 ## License
 
 - 本仓库**代码**：MIT License，见 [LICENSE](LICENSE)
-- **内置语言包**：独立于本仓库许可，来源于 Hermione027 项目（Apache-2.0），原始语言资源版权归 VMware / Broadcom，详见 [NOTICE.md](NOTICE.md)
+- **内置语言包**：独立于本仓库许可，提取自 VMware Workstation 17.6.4 官方安装包，版权归 VMware / Broadcom，**仅限个人学习研究**，详见 [NOTICE.md](NOTICE.md)
