@@ -385,14 +385,9 @@ function Show-GUI {
     $btnRestore.Location = New-Object System.Drawing.Point(142, 410)
     $btnRestore.Size = New-Object System.Drawing.Size(150, 36)
 
-    $btnOpen = New-Object System.Windows.Forms.Button
-    $btnOpen.Text = '打开安装目录'
-    $btnOpen.Location = New-Object System.Drawing.Point(302, 410)
-    $btnOpen.Size = New-Object System.Drawing.Size(120, 36)
-
     $btnExit = New-Object System.Windows.Forms.Button
     $btnExit.Text = '退出'
-    $btnExit.Location = New-Object System.Drawing.Point(432, 410)
+    $btnExit.Location = New-Object System.Drawing.Point(302, 410)
     $btnExit.Size = New-Object System.Drawing.Size(110, 36)
 
     $btnHanhua.Add_Click({
@@ -405,12 +400,10 @@ function Show-GUI {
         try { $r = Invoke-Restore $Script:VMwareDir; Write-Log ('>>> ' + $r); Show-Msg $r } catch { Write-Log ('错误: ' + $_.Exception.Message); Show-Msg $_.Exception.Message '错误' 'Err' }
         finally { $btnRestore.Enabled = $true }
     })
-    $btnOpen.Add_Click({ try { if (Test-Path $Script:VMwareDir) { Start-Process explorer.exe $Script:VMwareDir } } catch { } })
     $btnExit.Add_Click({ $form.Close() })
 
     $form.Controls.Add($btnHanhua)
     $form.Controls.Add($btnRestore)
-    $form.Controls.Add($btnOpen)
     $form.Controls.Add($btnExit)
 
     Write-Log '欢迎使用 VMware Workstation 汉化一键工具'
