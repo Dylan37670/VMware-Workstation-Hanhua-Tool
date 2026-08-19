@@ -10,8 +10,6 @@
 #  语言包来源: 仅使用打包在 bat 内的内置语言包, 全程离线, 不联网。
 #  内置语言包: 提取自 VMware Workstation 官方安装包 17.6.4-24832109
 #    (安装目录 messages\zh_CN\ 三件套, 版权归 VMware/Broadcom, 仅供个人学习研究)
-#  方案参考: 社区项目 Hermione027 / Kuroba-Sayuki 的思路与验证
-#    (本项目未分发上述项目的任何文件)
 #  本脚本通常由 .bat 启动器调用; 也支持自动化模式: $env:VMW_AUTO=hanhua/restore
 # =====================================================================
 param([string]$Auto = '')
@@ -331,7 +329,7 @@ function Invoke-Hanhua {
 
     # 详细信息写入日志, 弹窗只保留一句话
     if ($label -eq '26H1') {
-        Write-Log '提示: 26H1 使用同一套方案(Kuroba-Sayuki 标注已测试可用), 若个别新界面无翻译属正常现象。'
+        Write-Log '提示: 26H1 新增界面的部分内容无中文翻译属正常现象。'
     }
     Write-Log '提示: 若仍是英文, 请确认 preferences.ini 中存在 pref.locale = "zh_CN" 后重试。'
     return '汉化完成！请重启 VMware，界面即为简体中文。'

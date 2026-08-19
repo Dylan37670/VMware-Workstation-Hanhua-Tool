@@ -113,15 +113,12 @@ A：翻译取自 17.6.4，新版本新增功能没有对应翻译，会回退英
 **Q：恢复功能可靠吗？**
 A：每次汉化前都会把整个 `messages` 目录与 `preferences.ini` 备份到安装目录下的 `vmware_zhcn_backup_时间戳` 文件夹；恢复时自动选择最近一次「未汉化」状态的备份。
 
-**Q：内置语言包和网上的汉化包有什么区别？**
-A：网上的第三方汉化包（如 Hermione027、Kuroba-Sayuki、52pojie 等）经哈希比对，**没有一套是完整的官方 17.6.4 真品**（各自混入了其他 17.x 的文件）。本项目内置包**逐文件与官方 17.6.4 安装目录哈希一致**，来源可验证。
+**Q：内置语言包和网上流传的汉化包有什么区别？**
+A：网上流传的第三方汉化包经哈希比对，**没有一套是完整的官方 17.6.4 真品**（各自混入了其他 17.x 的文件）。本项目内置包**逐文件与官方 17.6.4 安装目录哈希一致**，来源可验证。
 
 ## 致谢
 
-- **语言文件**：提取自 VMware Workstation 官方安装包 17.6.4 (24832109)，版权归 VMware / Broadcom
-- [Hermione027/VMware-Workstation-Pro-25H2-zh_CN](https://github.com/Hermione027/VMware-Workstation-Pro-25H2-zh_CN) — 汉化方案思路参考（本项目未分发其文件）
-- [Kuroba-Sayuki/VMware-Workstation-Chinese-Localization](https://github.com/Kuroba-Sayuki/VMware-Workstation-Chinese-Localization) — 汉化方案思路参考（本项目未分发其文件，其仓库声明禁止二次分发）
-- 卡饭论坛 / 无忧启动论坛 / 52pojie — 社区经验与 25H2u1 汉化补丁
+- **语言文件**：提取自 VMware Workstation 官方安装包 17.6.4 (24832109)，版权归 VMware / Broadcom，仅限个人学习研究
 
 ## License
 
