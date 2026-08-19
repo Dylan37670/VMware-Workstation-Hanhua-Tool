@@ -281,7 +281,8 @@ function Invoke-Hanhua {
     Write-Log "安装目录: $($vm.Dir)"
 
     if ($label -eq '17x') {
-        return '检测到 VMware Workstation 17.x: 官方自带简体中文, 无需汉化。可在 编辑 -> 首选项 -> 语言 中切换。'
+        Write-Log '提示: 17.x 可在 编辑 -> 首选项 -> 语言 中切换界面语言。'
+        return '17.x 官方自带简体中文，无需汉化。'
     }
     if ($label -eq 'unknown' -or $label -eq 'other') {
         if (-not $Script:Headless) {
