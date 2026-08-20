@@ -1,9 +1,9 @@
 ﻿#Requires -Version 5.0
 # =====================================================================
-#  VMware Workstation 汉化一键工具 - 构建脚本
+#  VMwareWorkstation一键汉化工具 - 构建脚本
 #  用法(仓库根目录):
 #     powershell -ExecutionPolicy Bypass -File build/build.ps1
-#  产物: release/VMwareWorkstation汉化一键工具.bat (单文件, 语言包内嵌, 纯离线)
+#  产物: release/VMwareWorkstation一键汉化工具.bat (单文件, 语言包内嵌, 纯离线)
 #  语言包: 官方 17.6.4 提取 (优先 build/zh_CN_pack.zip, 否则自动从已安装的 17.x 提取)
 # =====================================================================
 $ErrorActionPreference = 'Stop'
@@ -12,7 +12,7 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $SrcPs1   = Join-Path $RepoRoot 'src\vmware_zhcn_tool.ps1'
 $PackZip  = Join-Path $RepoRoot 'build\zh_CN_pack.zip'
 $ReleaseDir = Join-Path $RepoRoot 'release'
-$OutBat   = Join-Path $ReleaseDir 'VMwareWorkstation汉化一键工具.bat'
+$OutBat   = Join-Path $ReleaseDir 'VMwareWorkstation一键汉化工具.bat'
 
 if (-not (Test-Path $SrcPs1)) { throw "未找到源码: $SrcPs1" }
 
@@ -46,11 +46,40 @@ if (-not (Test-Path $PackZip)) {
         $fs.Close(); $es.Close()
     }
     $z.Dispose()
-    if (-not $okAll) { throw "提取失败: $found 缺少必要语言文件" }
+    if (-not $okAll) {
+        Remove-Item $PackZip -Force -ErrorAction SilentlyContinue
+        throw "提取失败: $found 缺少必要语言文件"
+    }
     Write-Host "  已从 $found 提取官方语言包 ($((Get-Item $PackZip).Length) bytes)"
 } else {
     Write-Host "使用已存在的语言包: $PackZip"
 }
+
+# 构建产物会把该 zip 原样内嵌；构建前按文件逐一校验，避免把损坏或来源不明的文件发布出去。
+function Test-LanguagePack {
+    param([string]$ZipPath)
+    $expected = @{
+        'vmappsdk-zh_CN.dll' = '5E6BB72D90562A2CB20B10A8D92E4A4ACEB4A0265396AA85265DC37934302FF7'
+        'vmui-zh_CN.dll'     = 'EB184CBF2620CF78A2115981EECE6A605CCD9EDBC09F0DC22A3F30AE5E52876E'
+        'vmware.vmsg'        = '1B0D67EC612C1EE3999D6E739363E191654F02BB699CAD9D4868EB72FD526C7D'
+    }
+    $temp = Join-Path $env:TEMP ('vmw_pack_verify_' + [guid]::NewGuid().ToString('N'))
+    try {
+        Expand-Archive -LiteralPath $ZipPath -DestinationPath $temp -Force
+        foreach ($name in $expected.Keys) {
+            $file = Join-Path $temp $name
+            if (-not (Test-Path $file)) { throw "语言包缺少文件: $name" }
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected[$name]) {
+                throw "语言包哈希不匹配: $name"
+            }
+        }
+    } finally {
+        Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Test-LanguagePack $PackZip
+Write-Host "语言包 SHA256 校验通过。" -ForegroundColor Green
 
 # ---------- 2) 生成单文件 bat ----------
 function Get-B64Lines([byte[]]$bytes) {
@@ -69,29 +98,19 @@ setlocal EnableExtensions
 title VMware Workstation Hanhua Tool
 
 rem ============================================================
-rem  VMware Workstation One-Click Chinese Localization Tool
-rem  https://github.com/<your-name>/VMware-Workstation-Hanhua-Tool
-rem  Place this file in the VMware Workstation installation
-rem  root folder, then double-click it.
+rem  VMwareWorkstation One-Click Chinese Localization Tool
+rem  https://github.com/Dylan37670/VMware-Workstation-Hanhua-Tool
+rem  Place this file in any local folder, then double-click it.
+rem  VMware is detected automatically; UAC is requested only when needed.
 rem  Language pack is embedded - no network needed.
 rem ============================================================
 set "VMW_DIR=%~dp0"
 set "VMW_SELF=%~f0"
 
-rem ---- check writable; if not, relaunch elevated ----
-set "TESTFILE=%VMW_DIR%.__vmw_write_test_%RANDOM%.tmp"
-echo ok > "%TESTFILE%" 2>nul
-if exist "%TESTFILE%" (
-  del /q "%TESTFILE%" >nul 2>nul
-) else (
-  echo Requesting administrator privileges. Please click Yes on the UAC prompt...
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
-  exit /b
-)
-
 rem ---- extract embedded PowerShell payload and run ----
-powershell -NoProfile -ExecutionPolicy Bypass -Sta -Command "$f='%~f0';$L=[IO.File]::ReadAllLines($f);$i=0;while($i -lt $L.Count -and $L[$i] -ne '__DSH_PAYLOAD__'){$i++};if($i -ge $L.Count){Write-Host 'payload not found';exit 1};$j=$i+1;while($j -lt $L.Count -and $L[$j] -ne '__DSH_PAYLOAD_ZIP__'){$j++};$b=($L[($i+1)..($j-1)] -join '');$p=Join-Path $env:TEMP ('vmw_zhcn_'+[guid]::NewGuid().ToString('N')+'.ps1');[IO.File]::WriteAllBytes($p,[Convert]::FromBase64String($b));try{& $p -Auto $env:VMW_AUTO}finally{Remove-Item $p -Force -ErrorAction SilentlyContinue}"
-exit /b
+powershell -NoProfile -ExecutionPolicy Bypass -Sta -Command "$f=$env:VMW_SELF;$L=[IO.File]::ReadAllLines($f);$i=0;while($i -lt $L.Count -and $L[$i] -ne '__DSH_PAYLOAD__'){$i++};if($i -ge $L.Count){Write-Host 'payload not found';exit 1};$j=$i+1;while($j -lt $L.Count -and $L[$j] -ne '__DSH_PAYLOAD_ZIP__'){$j++};$b=($L[($i+1)..($j-1)] -join '');$p=Join-Path $env:TEMP ('vmw_zhcn_'+[guid]::NewGuid().ToString('N')+'.ps1');[IO.File]::WriteAllBytes($p,[Convert]::FromBase64String($b));$code=0;try{& $p -Auto $env:VMW_AUTO;if($LASTEXITCODE){$code=$LASTEXITCODE}}catch{if($_.Exception.Message -notmatch '^错误'){Write-Host ('错误: '+$_.Exception.Message) -ForegroundColor Red};$code=1}finally{Remove-Item $p -Force -ErrorAction SilentlyContinue};exit $code"
+set "VMW_EXIT=%ERRORLEVEL%"
+exit /b %VMW_EXIT%
 __DSH_PAYLOAD__
 '@
 
@@ -115,5 +134,5 @@ if (-not (Test-Path $ReleaseDir)) { New-Item -ItemType Directory -Path $ReleaseD
 $sz = [Math]::Round((Get-Item $OutBat).Length / 1MB, 2)
 Write-Host ""
 Write-Host "构建完成: $OutBat ($sz MB)" -ForegroundColor Green
-Write-Host "用法: 把该 bat 放到 VMware 安装根目录, 双击运行, 点 [一键汉化]。"
+Write-Host "用法: 把该 bat 放在任意本地文件夹, 双击运行, 点 [一键汉化]。"
 Write-Host "注意: 产物内含语言包(提取自 VMware 官方 17.6.4, 版权归 VMware/Broadcom, 仅供个人学习), 分发请遵守 NOTICE.md。"

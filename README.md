@@ -1,4 +1,4 @@
-# VMware Workstation 汉化一键工具
+# VMwareWorkstation一键汉化工具
 
 VMware Workstation Pro **25H2 / 25H2u1 / 26H1**（Broadcom 新命名体系）移除了官方简体中文界面。本工具通过社区验证的「旧版语言文件导入」方案，实现**一键汉化 / 一键恢复**，语言包内置、**全程离线**。
 
@@ -12,10 +12,13 @@ VMware Workstation Pro **25H2 / 25H2u1 / 26H1**（Broadcom 新命名体系）移
 ## 特性
 
 - ✅ **纯离线**：语言包直接打包进 `.bat`，运行时零网络请求
+- ✅ **版本可见**：工具窗口与日志会显示当前版本，方便反馈问题时确认版本
+- ✅ **响应式窗口**：支持缩小、放大和最大化，状态、按钮与日志区域会自动适配
+- ✅ **作者入口**：左侧提供作者的抖音与 B 站主页，方便查看教程和反馈问题
 - ✅ **官方语言包**：内置语言文件提取自 VMware 官方 17.6.4 安装包
 - ✅ **自动检测版本**：25H2 / 25H2u1 / 26H1 / 17.x 自动识别
 - ✅ **一键汉化**：自动备份 → 写入 `messages\zh_CN` → 设置 `pref.locale`，重启即中文
-- ✅ **一键恢复**：从备份完整还原（自动选择「未汉化」状态的最近备份）
+- ✅ **一键恢复**：还原汉化前的 `zh_CN` 与语言偏好，同时保留 VMware 升级后的其他语言资源
 - ✅ **自动提权**：安装目录在 Program Files 下时自动弹出 UAC
 - ✅ **安全兜底**：写入前自动备份 `messages` 目录与 `preferences.ini`；语言包完整性校验
 
@@ -52,31 +55,50 @@ pref.locale = "zh_CN"
 
 ### 方式一：直接使用（推荐）
 
-1. 到 **Release** 页下载 `VMwareWorkstation汉化一键工具.bat`
-2. 把 `.bat` 拖到 VMware 安装根目录（含 `vmware.exe` 的文件夹）
+1. 到 **Release** 页下载 `VMwareWorkstation一键汉化工具.bat`
+2. 放在任意本地文件夹（例如“下载”或“桌面”）
 3. **双击运行**：
-   - 若提示 UAC，点「是」（安装在 Program Files 下时需要管理员权限）
+   - 工具会自动查找 VMware；若安装目录需要写入权限，点击汉化/恢复后按 UAC 提示点「是」
    - 点 **[一键汉化]** → 等待完成 → 重启 VMware 即中文
    - 想还原英文：点 **[一键恢复]**
+
+> 若 VMware 使用非标准安装路径且未写入注册表，可把工具临时放到含 `vmware.exe` 的安装根目录后再运行。
+
+## 作者 / 教程 / 反馈
+
+- [抖音主页](https://www.douyin.com/user/MS4wLjABAAAAyjtwSVzqumIDxuELwcA9B2B8A5aGBSwY_OF3CHmb3ru8_zDcINALi6-sDowwWMgc?from_tab_name=main)
+- [B 站主页](https://space.bilibili.com/1161891017?spm_id_from=333.1387.follow.user_card.click)
 
 ### 方式二：从源码构建
 
 ```powershell
 ./build/build.ps1
-# 产物: release/VMwareWorkstation汉化一键工具.bat
+# 产物: release/VMwareWorkstation一键汉化工具.bat
 ```
 
 构建脚本使用**官方 17.6.4 提取的语言包**：优先用仓库内 `build/zh_CN_pack.zip`（官方真品，哈希已验证）；若不存在，自动从已安装的 VMware 17.x 的 `messages\zh_CN\` 提取打包；两者皆无则提示如何准备。
+
+## 发布前检查
+
+- 将 `src/vmware_zhcn_tool.ps1` 中的仓库地址替换为实际 GitHub 地址。
+- 确认 `$Script:DouyinUrl` 与 `$Script:BilibiliUrl` 仍为作者当前使用的主页链接；工具左侧的「作者 / 教程 / 反馈」入口会直接打开它们。
+- 使用 `build/build.ps1` 重新构建；脚本会校验语言包三件套的 SHA-256，校验失败不会生成发布文件。
+- 在一台未汉化的目标版本 VMware 上分别验证「一键汉化」和「一键恢复」。
+- 不要把 `build/zh_CN_pack.zip` 提交到代码仓库；发布前确认你有权分发构建产物中包含的 VMware 版权语言文件。
 
 ## 自动化模式（可选）
 
 设置环境变量后直接运行 bat 可免交互执行：
 
 ```bat
-set VMW_AUTO=hanhua    & 一键汉化
-set VMW_AUTO=restore   & 一键恢复
-set VMW_LOG=C:\path\to\log.txt   & 日志输出到文件
+set "VMW_AUTO=hanhua"
+set "VMW_LOG=C:\path\to\log.txt"
+"VMwareWorkstation一键汉化工具.bat"
+
+rem 恢复时改为：set "VMW_AUTO=restore"
 ```
+
+自动化执行成功时返回退出码 `0`；未找到安装、版本不受支持、VMware 仍在运行或操作失败时返回非零退出码。
 
 ## 目录结构
 
@@ -93,7 +115,7 @@ VMware-Workstation-Hanhua-Tool/
 │   ├── build.ps1                   # 构建脚本（生成单文件 bat）
 │   └── zh_CN_pack.zip              # 官方语言包（不入库，构建时准备/自动提取）
 └── release/                        # 构建产物（不入库）
-    └── VMwareWorkstation汉化一键工具.bat
+    └── VMwareWorkstation一键汉化工具.bat
 ```
 
 ## FAQ
@@ -111,7 +133,7 @@ A：重新运行一次「一键汉化」即可（会自动生成新备份）。
 A：翻译取自 17.6.4，新版本新增功能没有对应翻译，会回退英文——这是该过渡方案的已知局限。
 
 **Q：恢复功能可靠吗？**
-A：每次汉化前都会把整个 `messages` 目录与 `preferences.ini` 备份到安装目录下的 `vmware_zhcn_backup_时间戳` 文件夹；恢复时自动选择最近一次「未汉化」状态的备份。
+A：每次汉化前都会把整个 `messages` 目录与 `preferences.ini` 备份到安装目录下的 `vmware_zhcn_backup_时间戳` 文件夹。恢复时只还原本工具改动的 `messages\zh_CN` 与语言偏好，不覆盖其他语言目录，因此不会用旧备份覆盖 VMware 更新后的资源。
 
 ## 致谢
 

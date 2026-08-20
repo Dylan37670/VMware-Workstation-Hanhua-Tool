@@ -1,10 +1,9 @@
 # Build outputs
 release/
 
-# Downloaded language pack cache (Apache-2.0, fetched at build time)
+# Locally extracted VMware language pack (proprietary; never commit)
 build/zh_CN_pack.zip
 
 # Local test artifacts
 *.log
-__vmw_version_test.txt
 fakeVM/
