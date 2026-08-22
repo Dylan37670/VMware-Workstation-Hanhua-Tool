@@ -95,10 +95,10 @@ function Get-B64Lines([byte[]]$bytes) {
 $header = @'
 @echo off
 setlocal EnableExtensions
-title VMware Workstation Hanhua Tool
+title VMware Workstation Hanhua Tool v1.2.2
 
 rem ============================================================
-rem  VMwareWorkstation One-Click Chinese Localization Tool
+rem  VMwareWorkstation One-Click Chinese Localization Tool v1.2.2
 rem  https://github.com/Dylan37670/VMware-Workstation-Hanhua-Tool
 rem  Place this file in any local folder, then double-click it.
 rem  VMware is detected automatically; UAC is requested only when needed.

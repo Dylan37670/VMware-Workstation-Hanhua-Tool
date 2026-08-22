@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.0
 # =====================================================================
-#  VMwareWorkstation一键汉化工具 - 内核脚本 (v1.2.1)
+#  VMwareWorkstation一键汉化工具 - 内核脚本 (v1.2.2)
 #  仓库: https://github.com/Dylan37670/VMware-Workstation-Hanhua-Tool
 #  原理(社区已验证, 适用于 25H2 / 25H2u1 / 26H1 等新命名体系版本):
 #    1) 把旧版(17.6.4)的中文语言文件放入安装目录 messages\zh_CN\
@@ -22,13 +22,16 @@ if ($Auto -in @('hanhua', 'restore')) { $Script:Headless = $true }
 $Script:RelaunchedElevated = $false
 
 # ---------- 路径 ----------
-$Script:ToolVersion  = '1.2.1'
+$Script:ToolVersion  = '1.2.2'
 $Script:DouyinUrl    = 'https://www.douyin.com/user/MS4wLjABAAAAyjtwSVzqumIDxuELwcA9B2B8A5aGBSwY_OF3CHmb3ru8_zDcINALi6-sDowwWMgc?from_tab_name=main'
 $Script:BilibiliUrl  = 'https://space.bilibili.com/1161891017?spm_id_from=333.1387.follow.user_card.click'
 $Script:VMwareDir = ($env:VMW_DIR -replace '\\+$', '')
 if (-not $Script:VMwareDir) { $Script:VMwareDir = $PSScriptRoot }
 
+$Script:BackupDirName  = 'vmware_zhcn_backup'
 $Script:BackupPrefix   = 'vmware_zhcn_backup_'
+$Script:ManifestName   = 'manifest.json'
+$Script:ManifestId     = 'VMwareWorkstationHanhuaTool'
 $Script:LocaleDir      = 'zh_CN'                       # messages 下的中文目录名
 $Script:AppDataVMware  = Join-Path $env:APPDATA 'VMware'
 $Script:PrefsFile      = Join-Path $Script:AppDataVMware 'preferences.ini'
@@ -268,37 +271,235 @@ function Get-EmbeddedPack {
 # =====================================================================
 #  备份 / 恢复
 # =====================================================================
-function New-Backup {
-    param([string]$VmDir)
-    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss_fff'
-    $dest  = Join-Path $VmDir ($Script:BackupPrefix + $stamp)
-    New-Item -ItemType Directory -Path $dest -Force | Out-Null
-    $msgsDir = Join-Path $VmDir 'messages'
-    if (Test-Path $msgsDir) {
-        Copy-Item $msgsDir (Join-Path $dest 'messages') -Recurse -Force
+function Get-PrefLocaleSnapshot {
+    param([string]$Path)
+    $fileExists = Test-Path -LiteralPath $Path
+    if (-not $fileExists) {
+        return [pscustomobject]@{ FileExists = $false; Present = $false; Line = ''; Value = '' }
     }
-    if (Test-Path $Script:PrefsFile) {
-        try { Copy-Item $Script:PrefsFile (Join-Path $dest 'preferences.ini') -Force }
-        catch {
-            Write-Log "备份 preferences.ini 失败，已停止汉化: $($_.Exception.Message)"
-            throw
+    foreach ($line in @(Get-Content -LiteralPath $Path -ErrorAction Stop)) {
+        if ($line -match '^\s*pref\.locale\s*=\s*(.*?)\s*$') {
+            $value = $Matches[1].Trim().Trim('"').Trim("'")
+            return [pscustomobject]@{ FileExists = $true; Present = $true; Line = $line; Value = $value }
         }
-    } else {
-        New-Item -ItemType File -Path (Join-Path $dest 'preferences.missing') -Force | Out-Null
     }
-    return $dest
+    return [pscustomobject]@{ FileExists = $true; Present = $false; Line = ''; Value = '' }
+}
+
+function Set-PrefLocaleSnapshot {
+    param($Snapshot)
+    $existing = @()
+    if (Test-Path -LiteralPath $Script:PrefsFile) {
+        $existing = @(Get-Content -LiteralPath $Script:PrefsFile | Where-Object { $_ -notmatch '^\s*pref\.locale\s*=' })
+    }
+    if ([bool]$Snapshot.Present) {
+        $line = [string]$Snapshot.Line
+        if ([string]::IsNullOrWhiteSpace($line)) { $line = 'pref.locale = "' + [string]$Snapshot.Value + '"' }
+        $existing += $line
+    }
+    if ($existing.Count -eq 0 -and -not [bool]$Snapshot.FileExists) {
+        Remove-Item -LiteralPath $Script:PrefsFile -Force -ErrorAction SilentlyContinue
+        return
+    }
+    if (-not (Test-Path -LiteralPath $Script:AppDataVMware)) {
+        New-Item -ItemType Directory -Path $Script:AppDataVMware -Force | Out-Null
+    }
+    [IO.File]::WriteAllLines($Script:PrefsFile, [string[]]$existing, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+function Get-DirectoryFileManifest {
+    param([string]$Dir)
+    if (-not (Test-Path -LiteralPath $Dir)) { return @() }
+    $root = (Get-Item -LiteralPath $Dir).FullName.TrimEnd('\')
+    $items = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $root -File -Recurse -ErrorAction Stop | Sort-Object FullName)) {
+        $relative = $file.FullName.Substring($root.Length).TrimStart('\')
+        $items += [pscustomobject]@{
+            path = $relative
+            length = [long]$file.Length
+            sha256 = Get-FileSha256 $file.FullName
+        }
+    }
+    return @($items)
+}
+
+function Test-DirectoryFileManifest {
+    param([string]$Dir, $Files)
+    if (-not (Test-Path -LiteralPath $Dir)) { return $false }
+    $expected = @($Files)
+    $actual = @(Get-DirectoryFileManifest $Dir)
+    if ($actual.Count -ne $expected.Count) { return $false }
+    foreach ($item in $expected) {
+        $match = $actual | Where-Object { $_.path -eq [string]$item.path } | Select-Object -First 1
+        if (-not $match) { return $false }
+        if ([long]$match.length -ne [long]$item.length -or [string]$match.sha256 -ne [string]$item.sha256) { return $false }
+    }
+    return $true
+}
+
+function Get-FixedBackupDir {
+    param([string]$VmDir)
+    return (Join-Path $VmDir $Script:BackupDirName)
+}
+
+function Get-LegacyBackups {
+    param([string]$VmDir)
+    return @(Get-ChildItem -LiteralPath $VmDir -Directory -Filter ($Script:BackupPrefix + '*') -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^vmware_zhcn_backup_\d{8}_\d{6}(?:_\d{3})?$' } |
+        Sort-Object Name)
+}
+
+function Write-BackupManifest {
+    param([string]$BackupDir, $Manifest)
+    $path = Join-Path $BackupDir $Script:ManifestName
+    $tmp = $path + '.tmp'
+    $json = $Manifest | ConvertTo-Json -Depth 8
+    [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+    Move-Item -LiteralPath $tmp -Destination $path -Force
+}
+
+function Read-BackupManifest {
+    param([string]$BackupDir, [string]$ExpectedVmDir)
+    $path = Join-Path $BackupDir $Script:ManifestName
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    try { $manifest = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json }
+    catch { return $null }
+    if ([string]$manifest.toolId -ne $Script:ManifestId -or [int]$manifest.schemaVersion -ne 1) { return $null }
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedVmDir)) {
+        $expected = $ExpectedVmDir.TrimEnd('\')
+        $recorded = ([string]$manifest.vmwareDir).TrimEnd('\')
+        if (-not $recorded.Equals($expected, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    }
+    if ([bool]$manifest.originalZhCnExists) {
+        $originalDir = Join-Path $BackupDir 'original_zh_CN'
+        if (-not (Test-DirectoryFileManifest $originalDir $manifest.originalZhCnFiles)) { return $null }
+    } elseif (Test-Path -LiteralPath (Join-Path $BackupDir 'original_zh_CN')) {
+        return $null
+    }
+    return $manifest
+}
+
+function Remove-LegacyBackups {
+    param([string]$VmDir)
+    $removed = 0
+    foreach ($legacy in @(Get-LegacyBackups $VmDir)) {
+        try {
+            Remove-Item -LiteralPath $legacy.FullName -Recurse -Force
+            $removed++
+        } catch {
+            Write-Log "警告: 无法清理旧备份 $($legacy.Name): $($_.Exception.Message)"
+        }
+    }
+    if ($removed -gt 0) { Write-Log "已清理 $removed 个旧时间戳备份目录。" }
+}
+
+function New-PersistentBackup {
+    param([string]$VmDir, [string]$VmVersion, [switch]$ForRestore)
+    $fixed = Get-FixedBackupDir $VmDir
+    if (Test-Path -LiteralPath $fixed) {
+        $existing = Read-BackupManifest $fixed $VmDir
+        if (-not $existing) { throw "固定备份目录损坏或清单无效: $fixed" }
+        Write-Log "已复用原始备份: $fixed"
+        Remove-LegacyBackups $VmDir
+        return [pscustomobject]@{ Dir = $fixed; Manifest = $existing; Created = $false }
+    }
+
+    $legacy = @(Get-LegacyBackups $VmDir)
+    $sourceBackup = $null
+    if ($legacy.Count -gt 0) {
+        $sourceBackup = $legacy | Where-Object {
+            -not (Test-Path -LiteralPath (Join-Path $_.FullName "messages\$($Script:LocaleDir)"))
+        } | Select-Object -First 1
+        if (-not $sourceBackup) { $sourceBackup = $legacy[0] }
+    }
+
+    $liveZh = Join-Path $VmDir "messages\$($Script:LocaleDir)"
+    $sourceZh = $liveZh
+    $prefSource = $Script:PrefsFile
+    $migratedFrom = ''
+    if ($sourceBackup) {
+        $sourceZh = Join-Path $sourceBackup.FullName "messages\$($Script:LocaleDir)"
+        $candidatePref = Join-Path $sourceBackup.FullName 'preferences.ini'
+        if (Test-Path -LiteralPath $candidatePref) { $prefSource = $candidatePref }
+        elseif (Test-Path -LiteralPath (Join-Path $sourceBackup.FullName 'preferences.missing')) { $prefSource = '' }
+        else { $prefSource = '' }
+        $migratedFrom = $sourceBackup.Name
+    }
+
+    $originalZhExists = Test-Path -LiteralPath $sourceZh
+    $prefSnapshot = if ($prefSource) { Get-PrefLocaleSnapshot $prefSource } else {
+        [pscustomobject]@{ FileExists = $false; Present = $false; Line = ''; Value = '' }
+    }
+    # 旧版可能留下 pref.locale=zh_CN，但同一份最早备份中根本没有中文资源；
+    # 这种组合不能生成中文界面，应按英文基线处理。
+    if (-not $originalZhExists -and $prefSnapshot.Present -and $prefSnapshot.Value -eq $Script:LocaleDir) {
+        $prefSnapshot = [pscustomobject]@{ FileExists = [bool]$prefSnapshot.FileExists; Present = $false; Line = ''; Value = '' }
+    }
+
+    $temp = Join-Path $VmDir ($Script:BackupDirName + '.creating.' + [guid]::NewGuid().ToString('N'))
+    try {
+        New-Item -ItemType Directory -Path $temp | Out-Null
+        if ($originalZhExists) {
+            Copy-Item -LiteralPath $sourceZh -Destination (Join-Path $temp 'original_zh_CN') -Recurse -Force
+        }
+        $originalFiles = if ($originalZhExists) { @(Get-DirectoryFileManifest (Join-Path $temp 'original_zh_CN')) } else { @() }
+        $state = if ($ForRestore) { 'legacy-recovery' } else { 'prepared' }
+        $manifest = [ordered]@{
+            schemaVersion = 1
+            toolId = $Script:ManifestId
+            toolVersion = $Script:ToolVersion
+            vmwareDir = $VmDir.TrimEnd('\')
+            vmwareVersionAtBackup = $VmVersion
+            createdAt = (Get-Date).ToUniversalTime().ToString('o')
+            state = $state
+            migratedFrom = $migratedFrom
+            originalZhCnExists = [bool]$originalZhExists
+            originalZhCnFiles = @($originalFiles)
+            originalPrefsFileExisted = [bool]$prefSnapshot.FileExists
+            originalPrefLocalePresent = [bool]$prefSnapshot.Present
+            originalPrefLocaleLine = [string]$prefSnapshot.Line
+            originalPrefLocaleValue = [string]$prefSnapshot.Value
+            installedPackFiles = @($Script:PackRequired | ForEach-Object {
+                [ordered]@{ name = $_.Name; sha256 = $_.Hash }
+            })
+        }
+        Write-BackupManifest $temp $manifest
+        if (-not (Read-BackupManifest $temp $VmDir)) { throw '新备份校验失败。' }
+        Move-Item -LiteralPath $temp -Destination $fixed
+        $temp = $null
+        $verified = Read-BackupManifest $fixed $VmDir
+        if (-not $verified) { throw '固定备份写入后校验失败。' }
+        if ($migratedFrom) { Write-Log "已迁移旧备份 $migratedFrom -> $($Script:BackupDirName)" }
+        else { Write-Log "已创建唯一原始备份 -> $fixed" }
+        Remove-LegacyBackups $VmDir
+        return [pscustomobject]@{ Dir = $fixed; Manifest = $verified; Created = $true }
+    } finally {
+        if ($temp -and (Test-Path -LiteralPath $temp)) {
+            Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Set-BackupState {
+    param([string]$BackupDir, [string]$VmDir, [string]$State, [string]$VmVersion)
+    $manifest = Read-BackupManifest $BackupDir $VmDir
+    if (-not $manifest) { throw '无法更新无效的备份清单。' }
+    $manifest | Add-Member -NotePropertyName state -NotePropertyValue $State -Force
+    $manifest | Add-Member -NotePropertyName toolVersion -NotePropertyValue $Script:ToolVersion -Force
+    $manifest | Add-Member -NotePropertyName lastAppliedAt -NotePropertyValue ((Get-Date).ToUniversalTime().ToString('o')) -Force
+    $manifest | Add-Member -NotePropertyName vmwareVersionLastApplied -NotePropertyValue $VmVersion -Force
+    Write-BackupManifest $BackupDir $manifest
 }
 
 function Invoke-Restore {
     param([string]$VmDir)
-    # 图形界面启动器会把脚本解压到临时目录；恢复时必须重新定位 VMware，
-    # 不能把该临时目录误认为安装目录。
+    # 图形界面启动器会把脚本解压到临时目录；恢复时必须重新定位 VMware。
     $vm = Get-VMwareInfo
     if ($vm) {
         $VmDir = $vm.Dir
         $Script:VMwareDir = $vm.Dir
     }
-    if (-not (Test-Path (Join-Path $VmDir 'vmware.exe'))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $VmDir 'vmware.exe'))) {
         return '错误: 未找到 vmware.exe，无法确定需要恢复的 VMware 安装目录。'
     }
     if (-not (Confirm-StopVMware)) { return '已取消: 请先关闭 VMware 再恢复。' }
@@ -306,62 +507,72 @@ function Invoke-Restore {
         if ($Script:RelaunchedElevated) { return '正在以管理员权限重新启动工具...' }
         return '错误: VMware 安装目录没有写入权限。'
     }
+
+    $fixed = Get-FixedBackupDir $VmDir
+    $manifest = if (Test-Path -LiteralPath $fixed) { Read-BackupManifest $fixed $VmDir } else { $null }
+    if ((Test-Path -LiteralPath $fixed) -and -not $manifest) {
+        return "错误: 固定备份损坏或清单无效，为避免错误恢复已停止: $fixed"
+    }
+    if (-not $manifest -and @(Get-LegacyBackups $VmDir).Count -gt 0) {
+        $backup = New-PersistentBackup $VmDir $vm.FileVersion -ForRestore
+        $fixed = $backup.Dir
+        $manifest = $backup.Manifest
+    }
+    if (-not $manifest) {
+        $liveZh = Join-Path $VmDir "messages\$($Script:LocaleDir)"
+        $prefNow = Get-PrefLocaleSnapshot $Script:PrefsFile
+        if (-not (Test-Path -LiteralPath $liveZh) -and $prefNow.Present -and $prefNow.Value -eq $Script:LocaleDir) {
+            Remove-PrefLocale
+            return '已清理残留语言偏好，当前为英文界面。'
+        }
+        return '未找到可验证的原始备份，无法安全恢复。'
+    }
+
+    Write-Log "找到持久化备份: $($Script:BackupDirName)（状态: $($manifest.state)）"
     $msgsDir = Join-Path $VmDir 'messages'
+    if (-not (Test-Path -LiteralPath $msgsDir)) { New-Item -ItemType Directory -Path $msgsDir -Force | Out-Null }
     $liveZhDir = Join-Path $msgsDir $Script:LocaleDir
-    $backups = @(Get-ChildItem $VmDir -Directory -Filter ($Script:BackupPrefix + '*') -ErrorAction SilentlyContinue |
-        Sort-Object Name -Descending)
-    if ($backups.Count -eq 0) { return '未找到任何备份, 无法恢复。' }
-
-    # 选择最近一次不含“本工具语言包”的备份作为原始状态。恢复时只处理 zh_CN，
-    # 不覆盖其他 messages 子目录，避免 VMware 升级后被旧备份降级。
-    $b = $backups | Where-Object {
-        -not (Test-PackComplete (Join-Path $_.FullName "messages\$($Script:LocaleDir)"))
-    } | Select-Object -First 1
-    $cleanupOnly = $false
-    if (-not $b) {
-        $b = $backups[0]
-        $cleanupOnly = $true
-        Write-Log '未找到干净的汉化前备份，将仅移除本工具写入的语言包与语言偏好。'
-    }
-    Write-Log "找到备份: $($b.Name)"
-
-    if ((Test-Path $liveZhDir) -and -not (Test-PackComplete $liveZhDir)) {
-        return "错误: 当前 messages\$($Script:LocaleDir) 不是本工具写入的语言包，为避免误删已停止恢复。"
-    }
-
-    $srcZhDir = Join-Path $b.FullName "messages\$($Script:LocaleDir)"
+    $srcZhDir = Join-Path $fixed 'original_zh_CN'
     $tmpZhDir = Join-Path $msgsDir ('.zh_CN_restore_tmp_' + [guid]::NewGuid().ToString('N'))
     $oldZhDir = Join-Path $msgsDir ('.zh_CN_restore_old_' + [guid]::NewGuid().ToString('N'))
-    if (-not $cleanupOnly -and (Test-Path $srcZhDir)) {
-        Copy-Item $srcZhDir $tmpZhDir -Recurse -Force
+    $prefBefore = Get-PrefLocaleSnapshot $Script:PrefsFile
+    if ([bool]$manifest.originalZhCnExists) {
+        Copy-Item -LiteralPath $srcZhDir -Destination $tmpZhDir -Recurse -Force
     }
     try {
-        if (Test-Path $liveZhDir) { Move-Item $liveZhDir $oldZhDir }
-        if (Test-Path $tmpZhDir) { Move-Item $tmpZhDir $liveZhDir }
-    } catch {
-        if (-not (Test-Path $liveZhDir) -and (Test-Path $oldZhDir)) {
-            Move-Item $oldZhDir $liveZhDir -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $liveZhDir) { Move-Item -LiteralPath $liveZhDir -Destination $oldZhDir }
+        if (Test-Path -LiteralPath $tmpZhDir) { Move-Item -LiteralPath $tmpZhDir -Destination $liveZhDir }
+        $prefOriginal = [pscustomobject]@{
+            FileExists = [bool]$manifest.originalPrefsFileExisted
+            Present = [bool]$manifest.originalPrefLocalePresent
+            Line = [string]$manifest.originalPrefLocaleLine
+            Value = [string]$manifest.originalPrefLocaleValue
         }
-        if (Test-Path $tmpZhDir) { Remove-Item $tmpZhDir -Recurse -Force -ErrorAction SilentlyContinue }
+        Set-PrefLocaleSnapshot $prefOriginal
+
+        if ([bool]$manifest.originalZhCnExists) {
+            if (-not (Test-DirectoryFileManifest $liveZhDir $manifest.originalZhCnFiles)) { throw '恢复后的 zh_CN 校验失败。' }
+        } elseif (Test-Path -LiteralPath $liveZhDir) {
+            throw '原始状态不含 zh_CN，但恢复后目录仍然存在。'
+        }
+        $prefAfter = Get-PrefLocaleSnapshot $Script:PrefsFile
+        if ([bool]$manifest.originalPrefLocalePresent -ne [bool]$prefAfter.Present) { throw '恢复后的语言偏好校验失败。' }
+        if ([bool]$manifest.originalPrefLocalePresent -and [string]$prefAfter.Value -ne [string]$manifest.originalPrefLocaleValue) {
+            throw '恢复后的语言偏好值不一致。'
+        }
+    } catch {
+        try { Set-PrefLocaleSnapshot $prefBefore } catch { }
+        if (Test-Path -LiteralPath $liveZhDir) { Remove-Item -LiteralPath $liveZhDir -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $oldZhDir) { Move-Item -LiteralPath $oldZhDir -Destination $liveZhDir -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $tmpZhDir) { Remove-Item -LiteralPath $tmpZhDir -Recurse -Force -ErrorAction SilentlyContinue }
         throw
     }
-    if (Test-Path $oldZhDir) {
-        try { Remove-Item $oldZhDir -Recurse -Force }
-        catch { Write-Log "警告: 无法清理临时旧语言目录: $oldZhDir" }
-    }
+    if (Test-Path -LiteralPath $oldZhDir) { Remove-Item -LiteralPath $oldZhDir -Recurse -Force }
+    Remove-Item -LiteralPath $fixed -Recurse -Force
+    Write-Log '已删除工具备份与状态清单，卸载 VMware 时不会遗留本工具数据。'
 
-    $pref = Join-Path $b.FullName 'preferences.ini'
-    if (-not $cleanupOnly -and (Test-Path $pref)) {
-        try {
-            if (-not (Test-Path $Script:AppDataVMware)) { New-Item -ItemType Directory -Path $Script:AppDataVMware -Force | Out-Null }
-            Copy-Item $pref $Script:PrefsFile -Force
-            Write-Log '已还原语言偏好设置 preferences.ini。'
-        } catch {
-            Write-Log "还原 preferences.ini 失败: $($_.Exception.Message)"
-            throw
-        }
-    } else {
-        Remove-PrefLocale
+    if ([bool]$manifest.originalZhCnExists -or [bool]$manifest.originalPrefLocalePresent) {
+        return '已恢复汉化前状态。'
     }
     return '已恢复英文界面。'
 }
@@ -449,34 +660,57 @@ function Invoke-Hanhua {
                 '请重新从原来源下载本工具(语言包已打包在 bat 内, 无需联网)。')
     }
 
-    # ---- 3) 备份 ----
-    $backup = New-Backup $vm.Dir
-    Write-Log "已备份 -> $backup"
-
-    # ---- 4) 写入 messages\zh_CN ----
-    $target = Join-Path $msgsDir $Script:LocaleDir
-    if (-not (Test-Path $target)) { New-Item -ItemType Directory -Path $target -Force | Out-Null }
+    # ---- 2) 唯一原始备份 / 旧版备份迁移 ----
+    $backup = $null
     try {
+        $backup = New-PersistentBackup $vm.Dir $vm.FileVersion
+
+        # ---- 3) 写入 messages\zh_CN ----
+        $target = Join-Path $msgsDir $Script:LocaleDir
+        if (-not (Test-Path -LiteralPath $target)) { New-Item -ItemType Directory -Path $target -Force | Out-Null }
         foreach ($req in $Script:PackRequired) {
             $src = Join-Path $zhDir $req.Name
-            if (Test-Path $src) {
-                Copy-Item $src $target -Force
+            if (Test-Path -LiteralPath $src) {
+                Copy-Item -LiteralPath $src -Destination $target -Force
                 Write-Log "已写入: messages\$($Script:LocaleDir)\$($req.Name)  ($((Get-Item (Join-Path $target $req.Name)).Length) bytes)"
             }
         }
+        if (-not (Test-PackComplete $target)) { throw '写入后的语言包完整性校验失败。' }
+        Set-PrefLocale $Script:LocaleDir
+        Set-BackupState $backup.Dir $vm.Dir 'active' $vm.FileVersion
     } finally {
         # 内嵌包解压到专用临时目录；复制结束后立即清理。
-        Remove-Item $zhDir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $zhDir -Recurse -Force -ErrorAction SilentlyContinue
     }
-
-    Set-PrefLocale $Script:LocaleDir
 
     # 详细信息写入日志, 弹窗只保留一句话
     if ($label -eq '26H1') {
         Write-Log '提示: 26H1 新增界面的部分内容无中文翻译属正常现象。'
     }
     Write-Log '提示: 若仍是英文, 请确认 preferences.ini 中存在 pref.locale = "zh_CN" 后重试。'
+    Write-Log '提示: 卸载 VMware 前请先点击 [恢复原状]，避免语言文件和偏好残留。'
     return '汉化完成！请重启 VMware，界面即为简体中文。'
+}
+
+function Get-LocalizationStatus {
+    param($VmInfo)
+    if (-not $VmInfo) { return '状态: 未检测到 VMware' }
+    $fixed = Get-FixedBackupDir $VmInfo.Dir
+    if (Test-Path -LiteralPath $fixed) {
+        $manifest = Read-BackupManifest $fixed $VmInfo.Dir
+        if (-not $manifest) { return '状态: 备份清单异常，请勿继续操作' }
+        $live = Join-Path $VmInfo.Dir "messages\$($Script:LocaleDir)"
+        try {
+            if (Test-PackComplete $live) { return '状态: 本工具已汉化 · 可恢复原状' }
+        } catch { }
+        return '状态: 语言文件已变化或操作未完成 · 可恢复原状'
+    }
+    if (@(Get-LegacyBackups $VmInfo.Dir).Count -gt 0) { return '状态: 发现历史汉化备份 · 可迁移恢复' }
+    $live = Join-Path $VmInfo.Dir "messages\$($Script:LocaleDir)"
+    if (Test-Path -LiteralPath $live) { return '状态: 发现历史或第三方 zh_CN · 汉化时会先备份' }
+    $pref = Get-PrefLocaleSnapshot $Script:PrefsFile
+    if ($pref.Present -and $pref.Value -eq $Script:LocaleDir) { return '状态: 发现残留中文语言偏好 · 可恢复英文' }
+    return '状态: 未汉化'
 }
 
 # =====================================================================
@@ -515,16 +749,16 @@ function Show-GUI {
 
     $navHint = New-Object System.Windows.Forms.Label
     $navHint.Location = New-Object System.Drawing.Point(23, 104)
-    $navHint.Size = New-Object System.Drawing.Size(145, 64)
+    $navHint.Size = New-Object System.Drawing.Size(145, 82)
     $navHint.ForeColor = [System.Drawing.Color]::FromArgb(190, 204, 221)
-    $navHint.Text = "离线语言包`r`n自动备份，可随时恢复"
+    $navHint.Text = "离线语言包`r`n唯一备份，可随时恢复`r`n卸载前请先恢复原状"
     $nav.Controls.Add($navHint)
 
     $navFoot = New-Object System.Windows.Forms.Label
-    $navFoot.Location = New-Object System.Drawing.Point(23, 525)
-    $navFoot.Size = New-Object System.Drawing.Size(150, 70)
+    $navFoot.Location = New-Object System.Drawing.Point(23, 515)
+    $navFoot.Size = New-Object System.Drawing.Size(150, 82)
     $navFoot.ForeColor = [System.Drawing.Color]::FromArgb(150, 174, 202)
-    $navFoot.Text = "v$($Script:ToolVersion)`r`n适用于 25H2 / 26H1`r`n重启 VMware 后生效"
+    $navFoot.Text = "v$($Script:ToolVersion)`r`n适用于 25H2 / 26H1`r`n重启 VMware 后生效`r`n卸载前先恢复原状"
     $navFoot.Anchor = 'Bottom, Left'
     $nav.Controls.Add($navFoot)
 
@@ -572,12 +806,12 @@ function Show-GUI {
     $subtitle.Location = New-Object System.Drawing.Point(26, 53)
     $subtitle.Size = New-Object System.Drawing.Size(500, 22)
     $subtitle.ForeColor = [System.Drawing.Color]::FromArgb(101, 113, 128)
-    $subtitle.Text = '开始前请退出 VMware；操作前会自动创建完整备份。'
+    $subtitle.Text = '开始前请退出 VMware；卸载 VMware 前请先恢复原状。'
     $content.Controls.Add($subtitle)
 
     $statusCard = New-Object System.Windows.Forms.Panel
     $statusCard.Location = New-Object System.Drawing.Point(24, 88)
-    $statusCard.Size = New-Object System.Drawing.Size(602, 78)
+    $statusCard.Size = New-Object System.Drawing.Size(602, 92)
     $statusCard.BackColor = [System.Drawing.Color]::White
     $statusCard.BorderStyle = 'FixedSingle'
     $statusCard.Anchor = 'Top, Left, Right'
@@ -585,19 +819,23 @@ function Show-GUI {
 
     $lblInfo = New-Object System.Windows.Forms.Label
     $lblInfo.Location = New-Object System.Drawing.Point(15, 12)
-    $lblInfo.Size = New-Object System.Drawing.Size(570, 53)
+    $lblInfo.Size = New-Object System.Drawing.Size(570, 68)
     $lblInfo.TextAlign = 'MiddleLeft'
     $lblInfo.ForeColor = [System.Drawing.Color]::FromArgb(55, 68, 84)
-    if ($VmInfo) {
-        $lbl = Get-VersionLabel $VmInfo.FileVersion
-        $lblInfo.Text = "已检测到 VMware Workstation $($VmInfo.FileVersion)  ·  $lbl`r`n$($VmInfo.Dir)"
-    } else {
-        $lblInfo.Text = '未检测到 VMware Workstation。`r`n请把本工具放到含 vmware.exe 的安装目录后再试。'
+    $refreshStatus = {
+        $currentVm = Get-VMwareInfo
+        if ($currentVm) {
+            $lbl = Get-VersionLabel $currentVm.FileVersion
+            $lblInfo.Text = "已检测到 VMware Workstation $($currentVm.FileVersion)  ·  $lbl`r`n$($currentVm.Dir)`r`n$(Get-LocalizationStatus $currentVm)"
+        } else {
+            $lblInfo.Text = "未检测到 VMware Workstation。`r`n请把本工具放到含 vmware.exe 的安装目录后再试。`r`n状态: 无法操作"
+        }
     }
+    & $refreshStatus
     $statusCard.Controls.Add($lblInfo)
 
     $actionsLabel = New-Object System.Windows.Forms.Label
-    $actionsLabel.Location = New-Object System.Drawing.Point(24, 183)
+    $actionsLabel.Location = New-Object System.Drawing.Point(24, 197)
     $actionsLabel.Size = New-Object System.Drawing.Size(300, 22)
     $actionsLabel.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10, [System.Drawing.FontStyle]::Bold)
     $actionsLabel.Text = '选择操作'
@@ -605,7 +843,7 @@ function Show-GUI {
 
     $btnHanhua = New-Object System.Windows.Forms.Button
     $btnHanhua.Text = '一键汉化  ›'
-    $btnHanhua.Location = New-Object System.Drawing.Point(24, 211)
+    $btnHanhua.Location = New-Object System.Drawing.Point(24, 225)
     $btnHanhua.Size = New-Object System.Drawing.Size(293, 62)
     $btnHanhua.FlatStyle = 'Flat'
     $btnHanhua.FlatAppearance.BorderSize = 0
@@ -616,7 +854,7 @@ function Show-GUI {
 
     $btnRestore = New-Object System.Windows.Forms.Button
     $btnRestore.Text = '恢复原状  ›'
-    $btnRestore.Location = New-Object System.Drawing.Point(333, 211)
+    $btnRestore.Location = New-Object System.Drawing.Point(333, 225)
     $btnRestore.Size = New-Object System.Drawing.Size(293, 62)
     $btnRestore.FlatStyle = 'Flat'
     $btnRestore.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(190, 199, 209)
@@ -641,6 +879,7 @@ function Show-GUI {
             $r = Invoke-Hanhua
             Write-Log ('>>> ' + $r)
             if ($Script:RelaunchedElevated) { $form.Close(); return }
+            & $refreshStatus
             Show-Msg $r
         } catch { Write-Log ('错误: ' + $_.Exception.Message); Show-Msg $_.Exception.Message '错误' 'Err' }
         finally { $btnHanhua.Enabled = $true }
@@ -651,6 +890,7 @@ function Show-GUI {
             $r = Invoke-Restore $Script:VMwareDir
             Write-Log ('>>> ' + $r)
             if ($Script:RelaunchedElevated) { $form.Close(); return }
+            & $refreshStatus
             Show-Msg $r
         } catch { Write-Log ('错误: ' + $_.Exception.Message); Show-Msg $_.Exception.Message '错误' 'Err' }
         finally { $btnRestore.Enabled = $true }
@@ -662,7 +902,7 @@ function Show-GUI {
     $content.Controls.Add($btnExit)
 
     $logTitle = New-Object System.Windows.Forms.Label
-    $logTitle.Location = New-Object System.Drawing.Point(24, 293)
+    $logTitle.Location = New-Object System.Drawing.Point(24, 307)
     $logTitle.Size = New-Object System.Drawing.Size(300, 22)
     $logTitle.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10, [System.Drawing.FontStyle]::Bold)
     $logTitle.Text = '操作日志'
@@ -672,13 +912,56 @@ function Show-GUI {
     $txtLog.Multiline = $true
     $txtLog.ReadOnly = $true
     $txtLog.ScrollBars = 'Vertical'
-    $txtLog.Location = New-Object System.Drawing.Point(24, 319)
-    $txtLog.Size = New-Object System.Drawing.Size(602, 246)
+    $txtLog.Location = New-Object System.Drawing.Point(24, 333)
+    $txtLog.Size = New-Object System.Drawing.Size(602, 232)
     $txtLog.BorderStyle = 'FixedSingle'
     $txtLog.BackColor = [System.Drawing.Color]::White
     $txtLog.ForeColor = [System.Drawing.Color]::FromArgb(61, 75, 91)
     $txtLog.Font = New-Object System.Drawing.Font('Consolas', 9)
     $txtLog.Anchor = 'Top, Bottom, Left, Right'
+
+    # 使用自定义中文菜单，避免 WinForms 原生 TextBox 菜单跟随英文系统语言。
+    $logMenu = New-Object System.Windows.Forms.ContextMenuStrip
+    $menuCopySelection = New-Object System.Windows.Forms.ToolStripMenuItem('复制所选内容')
+    $menuCopyAll = New-Object System.Windows.Forms.ToolStripMenuItem('复制全部')
+    $menuSelectAll = New-Object System.Windows.Forms.ToolStripMenuItem('全选')
+    $menuClear = New-Object System.Windows.Forms.ToolStripMenuItem('清空日志')
+    [void]$logMenu.Items.Add($menuCopySelection)
+    [void]$logMenu.Items.Add($menuCopyAll)
+    [void]$logMenu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+    [void]$logMenu.Items.Add($menuSelectAll)
+    [void]$logMenu.Items.Add($menuClear)
+    $logMenu.Add_Opening({
+        $menuCopySelection.Enabled = $txtLog.SelectionLength -gt 0
+        $menuCopyAll.Enabled = $txtLog.TextLength -gt 0
+        $menuSelectAll.Enabled = $txtLog.TextLength -gt 0
+        $menuClear.Enabled = $txtLog.TextLength -gt 0
+    })
+    $menuCopySelection.Add_Click({
+        if ($txtLog.SelectionLength -gt 0) {
+            try { [System.Windows.Forms.Clipboard]::SetText($txtLog.SelectedText) }
+            catch { Show-Msg "复制失败，请稍后重试：$($_.Exception.Message)" '复制日志' 'Warn' }
+        }
+    })
+    $menuCopyAll.Add_Click({
+        if ($txtLog.TextLength -gt 0) {
+            try { [System.Windows.Forms.Clipboard]::SetText($txtLog.Text) }
+            catch { Show-Msg "复制失败，请稍后重试：$($_.Exception.Message)" '复制日志' 'Warn' }
+        }
+    })
+    $menuSelectAll.Add_Click({ $txtLog.SelectAll() })
+    $menuClear.Add_Click({ $txtLog.Clear() })
+    $txtLog.ContextMenuStrip = $logMenu
+    $txtLog.Add_KeyDown({
+        if ($_.Control -and $_.KeyCode -eq [System.Windows.Forms.Keys]::A) {
+            $txtLog.SelectAll()
+            $_.SuppressKeyPress = $true
+        } elseif ($_.Control -and $_.KeyCode -eq [System.Windows.Forms.Keys]::C -and $txtLog.SelectionLength -gt 0) {
+            try { [System.Windows.Forms.Clipboard]::SetText($txtLog.SelectedText) }
+            catch { Show-Msg "复制失败，请稍后重试：$($_.Exception.Message)" '复制日志' 'Warn' }
+            $_.SuppressKeyPress = $true
+        }
+    })
     $content.Controls.Add($txtLog)
     $Script:LogBox = $txtLog
 
@@ -696,13 +979,13 @@ function Show-GUI {
         $statusCard.Width = $usableWidth
         $lblInfo.Width = [Math]::Max(330, $statusCard.ClientSize.Width - 30)
 
-        $btnHanhua.Location = New-Object System.Drawing.Point(24, 211)
+        $btnHanhua.Location = New-Object System.Drawing.Point(24, 225)
         $btnHanhua.Size = New-Object System.Drawing.Size($buttonWidth, 62)
-        $btnRestore.Location = New-Object System.Drawing.Point((24 + $buttonWidth + $buttonGap), 211)
+        $btnRestore.Location = New-Object System.Drawing.Point((24 + $buttonWidth + $buttonGap), 225)
         $btnRestore.Size = New-Object System.Drawing.Size($buttonWidth, 62)
 
         $txtLog.Width = $usableWidth
-        $txtLog.Height = [Math]::Max(78, $contentHeight - 374)
+        $txtLog.Height = [Math]::Max(78, $contentHeight - 388)
         $btnExit.Location = New-Object System.Drawing.Point(
             [Math]::Max(24, $contentWidth - $btnExit.Width - 24),
             [Math]::Max(405, $contentHeight - $btnExit.Height - 16)
@@ -715,6 +998,7 @@ function Show-GUI {
     Write-Log '使用: 点击 [一键汉化] 自动备份并写入简体中文; [一键恢复] 还原原状。'
     Write-Log '原理: 语言文件放入 messages\zh_CN, 并设置 pref.locale = "zh_CN"。'
     Write-Log '语言包: 已内置在工具内, 全程离线, 无需联网。'
+    Write-Log '卸载提示: 请先点击 [恢复原状]，否则重新安装 VMware 后可能继续显示中文。'
     [void]$form.ShowDialog()
 }
 
