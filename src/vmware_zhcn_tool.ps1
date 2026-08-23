@@ -2,9 +2,9 @@
 # =====================================================================
 #  VMwareWorkstation一键汉化工具 - 内核脚本 (v1.2.3)
 #  仓库: https://github.com/Dylan37670/VMware-Workstation-Hanhua-Tool
-#  Copyright (c) 2026 Dylan37670
-#  许可: PolyForm Perimeter License 1.0.1 (见仓库 LICENSE)
-#  未经作者书面许可，禁止倒卖、套壳或竞争性分发。
+#  Copyright (C) 2026 Dylan37670
+#  SPDX-License-Identifier: GPL-3.0-only
+#  本工具免费提供，请勿付费购买 · 请认准官方仓库
 #  原理(社区已验证, 适用于 25H2 / 25H2u1 / 26H1 等新命名体系版本):
 #    1) 把旧版(17.6.4)的中文语言文件放入安装目录 messages\zh_CN\
 #       (vmappsdk-zh_CN.dll / vmui-zh_CN.dll / vmware.vmsg)
@@ -28,6 +28,7 @@ $Script:RelaunchedElevated = $false
 $Script:ToolVersion  = '1.2.3'
 $Script:DouyinUrl    = 'https://www.douyin.com/user/MS4wLjABAAAAyjtwSVzqumIDxuELwcA9B2B8A5aGBSwY_OF3CHmb3ru8_zDcINALi6-sDowwWMgc?from_tab_name=main'
 $Script:BilibiliUrl  = 'https://space.bilibili.com/1161891017?spm_id_from=333.1387.follow.user_card.click'
+$Script:RepoUrl      = 'https://github.com/Dylan37670/VMware-Workstation-Hanhua-Tool'
 $Script:LicenseUrl   = 'https://github.com/Dylan37670/VMware-Workstation-Hanhua-Tool/blob/main/LICENSE'
 $Script:VMwareDir = ($env:VMW_DIR -replace '\\+$', '')
 if (-not $Script:VMwareDir) { $Script:VMwareDir = $PSScriptRoot }
@@ -794,18 +795,22 @@ function Show-GUI {
     $licenseLink = New-Object System.Windows.Forms.LinkLabel
     $licenseLink.Location = New-Object System.Drawing.Point(23, 270)
     $licenseLink.Size = New-Object System.Drawing.Size(145, 22)
-    $licenseLink.Text = '查看许可 · PolyForm'
+    $licenseLink.Text = '查看许可 · GPL-3.0'
     $licenseLink.LinkColor = [System.Drawing.Color]::FromArgb(118, 190, 255)
     $licenseLink.ActiveLinkColor = [System.Drawing.Color]::White
     $licenseLink.Add_LinkClicked({ Open-PublisherPage $Script:LicenseUrl '许可证' })
     $nav.Controls.Add($licenseLink)
 
-    $licenseNotice = New-Object System.Windows.Forms.Label
+    $licenseNotice = New-Object System.Windows.Forms.LinkLabel
     $licenseNotice.Location = New-Object System.Drawing.Point(23, 296)
     $licenseNotice.Size = New-Object System.Drawing.Size(145, 48)
     $licenseNotice.ForeColor = [System.Drawing.Color]::FromArgb(150, 174, 202)
     $licenseNotice.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8)
-    $licenseNotice.Text = '未经作者书面许可，禁止倒卖、套壳或竞争性分发'
+    $licenseNotice.Text = '本工具免费提供，请勿付费购买 · 请认准官方仓库'
+    $licenseNotice.LinkColor = [System.Drawing.Color]::FromArgb(118, 190, 255)
+    $licenseNotice.ActiveLinkColor = [System.Drawing.Color]::White
+    [void]$licenseNotice.Links.Add($licenseNotice.Text.IndexOf('官方仓库'), '官方仓库'.Length)
+    $licenseNotice.Add_LinkClicked({ Open-PublisherPage $Script:RepoUrl '官方仓库' })
     $nav.Controls.Add($licenseNotice)
 
     $content = New-Object System.Windows.Forms.Panel
@@ -1000,14 +1005,14 @@ function Show-GUI {
         $statusCard.Width = $usableWidth
         $lblInfo.Width = [Math]::Max(330, $statusCard.ClientSize.Width - 30)
 
-        $btnHanhua.Location = New-Object System.Drawing.Point(24, 225)
-        $btnHanhua.Size = New-Object System.Drawing.Size($buttonWidth, 62)
-        $btnRestore.Location = New-Object System.Drawing.Point((24 + $buttonWidth + $buttonGap), 225)
-        $btnRestore.Size = New-Object System.Drawing.Size($buttonWidth, 62)
+        $btnHanhua.Location = [System.Drawing.Point]::new(24, 225)
+        $btnHanhua.Size = [System.Drawing.Size]::new($buttonWidth, 62)
+        $btnRestore.Location = [System.Drawing.Point]::new((24 + $buttonWidth + $buttonGap), 225)
+        $btnRestore.Size = [System.Drawing.Size]::new($buttonWidth, 62)
 
         $txtLog.Width = $usableWidth
         $txtLog.Height = [Math]::Max(78, $contentHeight - 388)
-        $btnExit.Location = New-Object System.Drawing.Point(
+        $btnExit.Location = [System.Drawing.Point]::new(
             [Math]::Max(24, $contentWidth - $btnExit.Width - 24),
             [Math]::Max(405, $contentHeight - $btnExit.Height - 16)
         )
@@ -1019,7 +1024,8 @@ function Show-GUI {
     Write-Log '使用: 点击 [一键汉化] 自动备份并写入简体中文; [一键恢复] 还原原状。'
     Write-Log '原理: 语言文件放入 messages\zh_CN, 并设置 pref.locale = "zh_CN"。'
     Write-Log '语言包: 已内置在工具内, 全程离线, 无需联网。'
-    Write-Log '许可: 未经作者书面许可，禁止倒卖、套壳或竞争性分发'
+    Write-Log '开源许可: GPL-3.0-only，完整条款请点击左侧 [查看许可]。'
+    Write-Log '提示: 本工具免费提供，请勿付费购买 · 请认准官方仓库'
     Write-Log '卸载提示: 请先点击 [恢复原状]，否则重新安装 VMware 后可能继续显示中文。'
     [void]$form.ShowDialog()
 }

@@ -99,10 +99,9 @@ title VMware Workstation Hanhua Tool v1.2.3
 
 rem ============================================================
 rem  VMwareWorkstation One-Click Chinese Localization Tool v1.2.3
-rem  Copyright (c) 2026 Dylan37670
-rem  License: PolyForm Perimeter License 1.0.1
-rem  Required Notice: Copyright (c) 2026 Dylan37670.
-rem  No unauthorized resale, repackaging, or competitive distribution.
+rem  Copyright (C) 2026 Dylan37670
+rem  SPDX-License-Identifier: GPL-3.0-only
+rem  This tool is officially provided free of charge. Use the official repository.
 rem  https://github.com/Dylan37670/VMware-Workstation-Hanhua-Tool
 rem  Place this file in any local folder, then double-click it.
 rem  VMware is detected automatically; UAC is requested only when needed.
