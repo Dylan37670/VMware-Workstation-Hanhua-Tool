@@ -1019,7 +1019,7 @@ function Show-GUI {
     Write-Log '使用: 点击 [一键汉化] 自动备份并写入简体中文; [一键恢复] 还原原状。'
     Write-Log '原理: 语言文件放入 messages\zh_CN, 并设置 pref.locale = "zh_CN"。'
     Write-Log '语言包: 已内置在工具内, 全程离线, 无需联网。'
-    Write-Log '许可: 未经作者 Dylan37670 书面许可，禁止倒卖、套壳或竞争性分发。'
+    Write-Log '许可: 未经作者书面许可，禁止倒卖、套壳或竞争性分发'
     Write-Log '卸载提示: 请先点击 [恢复原状]，否则重新安装 VMware 后可能继续显示中文。'
     [void]$form.ShowDialog()
 }
