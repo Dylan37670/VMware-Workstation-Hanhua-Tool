@@ -5,6 +5,8 @@ VMware Workstation Pro **25H2 / 25H2u1 / 26H1**（Broadcom 新命名体系）移
 > ⚠️ **免责声明**
 >
 > - 本项目与 VMware / Broadcom **无任何关联**，未获得其官方认可。
+> - 项目原创代码以**源码公开（source-available）**方式提供，采用 PolyForm Perimeter License 1.0.1。
+> - **未经作者 Dylan37670 书面许可，禁止倒卖、套壳或竞争性分发。**
 > - 内置语言文件**提取自 VMware Workstation 官方安装包 17.6.4 (24832109)**（`messages\zh_CN` 三件套），**版权归 VMware / Broadcom**。
 > - 请**仅用于个人学习研究**，遵守 VMware EULA；若构成侵权，请联系仓库作者删除。
 > - 汉化属于「旧版翻译过渡方案」：25H2/26H1 **新增功能的界面没有对应中文翻译**，会显示英文，属正常现象。
@@ -15,6 +17,7 @@ VMware Workstation Pro **25H2 / 25H2u1 / 26H1**（Broadcom 新命名体系）移
 - ✅ **版本可见**：工具窗口与日志会显示当前版本，方便反馈问题时确认版本
 - ✅ **响应式窗口**：支持缩小、放大和最大化，状态、按钮与日志区域会自动适配
 - ✅ **作者入口**：左侧提供作者的抖音与 B 站主页，方便查看教程和反馈问题
+- ✅ **许可可见**：界面直接显示使用限制，并可打开完整许可证
 - ✅ **官方语言包**：内置语言文件提取自 VMware 官方 17.6.4 安装包
 - ✅ **自动检测版本**：25H2 / 25H2u1 / 26H1 / 17.x 自动识别
 - ✅ **一键汉化**：自动备份 → 写入 `messages\zh_CN` → 设置 `pref.locale`，重启即中文
@@ -73,6 +76,16 @@ pref.locale = "zh_CN"
 - [抖音主页](https://www.douyin.com/user/MS4wLjABAAAAyjtwSVzqumIDxuELwcA9B2B8A5aGBSwY_OF3CHmb3ru8_zDcINALi6-sDowwWMgc?from_tab_name=main)
 - [B 站主页](https://space.bilibili.com/1161891017?spm_id_from=333.1387.follow.user_card.click)
 
+## 使用许可
+
+项目原创代码采用 [PolyForm Perimeter License 1.0.1](LICENSE)，以源码公开方式提供。
+
+> **未经作者 Dylan37670 书面许可，禁止倒卖、套壳或竞争性分发。**
+
+将本工具或修改版本改名、包装或移植后，作为本工具功能或价值的替代产品向他人提供，属于竞争性使用。需要额外授权，请通过上方抖音或 B 站主页联系作者并取得明确书面许可；仅发送询问不代表已获得授权。具体边界以 [`LICENSE`](LICENSE) 原文为准。
+
+VMware/Broadcom 语言文件不属于项目原创代码，不包含在上述许可证授权内，详见 [`NOTICE.md`](NOTICE.md)。
+
 ### 方式二：从源码构建
 
 ```powershell
@@ -87,6 +100,7 @@ pref.locale = "zh_CN"
 - 将 `src/vmware_zhcn_tool.ps1` 中的仓库地址替换为实际 GitHub 地址。
 - 确认 `$Script:DouyinUrl` 与 `$Script:BilibiliUrl` 仍为作者当前使用的主页链接；工具左侧的「作者 / 教程 / 反馈」入口会直接打开它们。
 - 使用 `build/build.ps1` 重新构建；脚本会校验语言包三件套的 SHA-256，校验失败不会生成发布文件。
+- 确认源码、README、NOTICE、BAT 和界面中的版权人与许可声明保持一致。
 - 在一台未汉化的目标版本 VMware 上分别验证「一键汉化」和「一键恢复」。
 - 不要把 `build/zh_CN_pack.zip` 提交到代码仓库；发布前确认你有权分发构建产物中包含的 VMware 版权语言文件。
 
@@ -109,7 +123,7 @@ rem 恢复时改为：set "VMW_AUTO=restore"
 ```
 VMware-Workstation-Hanhua-Tool/
 ├── README.md
-├── LICENSE               # MIT（本仓库代码）
+├── LICENSE               # PolyForm Perimeter 1.0.1（项目原创代码）
 ├── NOTICE.md             # 许可与语言包说明
 ├── CHANGELOG.md
 ├── .gitignore
@@ -142,11 +156,15 @@ A：首次汉化前会在安装目录创建唯一的 `vmware_zhcn_backup`，并�
 **Q：为什么卸载再安装 VMware 后仍然是中文？**
 A：`messages\zh_CN` 是工具添加的文件，`%APPDATA%\VMware\preferences.ini` 是用户配置，它们通常不会被 VMware 卸载程序删除。请在卸载前先点「一键恢复」。如果已经重装，修复版会识别可验证的旧备份或残留语言偏好并协助恢复。
 
+**Q：可以倒卖、改名或套壳发布吗？**
+A：不可以。未经作者 Dylan37670 书面许可，不得将本工具或修改版本用于倒卖、套壳或竞争性分发。需要额外授权请通过作者主页联系。
+
 ## 致谢
 
 - **语言文件**：提取自 VMware Workstation 官方安装包 17.6.4 (24832109)，版权归 VMware / Broadcom，仅限个人学习研究
 
 ## License
 
-- 本仓库**代码**：MIT License，见 [LICENSE](LICENSE)
-- **内置语言包**：独立于本仓库许可，提取自 VMware Workstation 17.6.4 官方安装包，版权归 VMware / Broadcom，**仅限个人学习研究**，详见 [NOTICE.md](NOTICE.md)
+- 项目**原创代码**：PolyForm Perimeter License 1.0.1，源码公开，见 [LICENSE](LICENSE)
+- **必留版权声明**：Copyright (c) 2026 Dylan37670
+- **内置语言包**：独立于项目代码许可，提取自 VMware Workstation 17.6.4 官方安装包，版权归 VMware / Broadcom，**仅限个人学习研究**，详见 [NOTICE.md](NOTICE.md)
