@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.0
 # =====================================================================
-#  VMwareWorkstation一键汉化工具 - 内核脚本 (v1.2.3)
+#  VMwareWorkstation一键汉化工具 - 内核脚本 (v1.2.4)
 #  仓库: https://github.com/Dylan37670/VMware-Workstation-Hanhua-Tool
 #  Copyright (C) 2026 Dylan37670
 #  SPDX-License-Identifier: GPL-3.0-only
@@ -25,7 +25,7 @@ if ($Auto -in @('hanhua', 'restore')) { $Script:Headless = $true }
 $Script:RelaunchedElevated = $false
 
 # ---------- 路径 ----------
-$Script:ToolVersion  = '1.2.3'
+$Script:ToolVersion  = '1.2.4'
 $Script:DouyinUrl    = 'https://www.douyin.com/user/MS4wLjABAAAAyjtwSVzqumIDxuELwcA9B2B8A5aGBSwY_OF3CHmb3ru8_zDcINALi6-sDowwWMgc?from_tab_name=main'
 $Script:BilibiliUrl  = 'https://space.bilibili.com/1161891017?spm_id_from=333.1387.follow.user_card.click'
 $Script:RepoUrl      = 'https://github.com/Dylan37670/VMware-Workstation-Hanhua-Tool'
@@ -102,12 +102,42 @@ function Test-DirectoryWritable {
     }
 }
 
+function ConvertTo-Utf8Base64 {
+    param([AllowEmptyString()][string]$Value)
+    if ($null -eq $Value) { $Value = '' }
+    return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Value))
+}
+
+function New-ElevationEncodedCommand {
+    param(
+        [Parameter(Mandatory = $true)][string]$SelfPath,
+        [AllowEmptyString()][string]$AutoMode = '',
+        [AllowEmptyString()][string]$LogPath = ''
+    )
+    # 路径和参数先转为 UTF-8 Base64，避免中文、空格和引号在二次启动时被命令行重新解释。
+    $selfB64 = ConvertTo-Utf8Base64 $SelfPath
+    $autoB64 = ConvertTo-Utf8Base64 $AutoMode
+    $logB64 = ConvertTo-Utf8Base64 $LogPath
+    $bootstrap = @"
+`$decode = { param([string]`$value) [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(`$value)) }
+`$selfPath = & `$decode '$selfB64'
+`$autoMode = & `$decode '$autoB64'
+`$logPath = & `$decode '$logB64'
+if ([string]::IsNullOrEmpty(`$autoMode)) { Remove-Item Env:VMW_AUTO -ErrorAction SilentlyContinue } else { `$env:VMW_AUTO = `$autoMode }
+if ([string]::IsNullOrEmpty(`$logPath)) { Remove-Item Env:VMW_LOG -ErrorAction SilentlyContinue } else { `$env:VMW_LOG = `$logPath }
+& `$selfPath
+exit `$LASTEXITCODE
+"@
+    return [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($bootstrap))
+}
+
 function Request-Elevation {
     if (Test-IsAdmin) { return $false }
     $self = $env:VMW_SELF
     if (-not $self -or -not (Test-Path $self)) { return $false }
     try {
-        Start-Process -FilePath $self -Verb RunAs
+        $encoded = New-ElevationEncodedCommand -SelfPath $self -AutoMode ([string]$env:VMW_AUTO) -LogPath ([string]$env:VMW_LOG)
+        Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded) -Verb RunAs -WindowStyle Hidden
         $Script:RelaunchedElevated = $true
         return $true
     } catch {
@@ -276,13 +306,52 @@ function Get-EmbeddedPack {
 # =====================================================================
 #  备份 / 恢复
 # =====================================================================
+function Read-TextFilePreservingEncoding {
+    param([string]$Path)
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false, $true)
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return [pscustomobject]@{ Exists = $false; Lines = @(); Encoding = $utf8NoBom; EncodingName = 'UTF-8 无 BOM' }
+    }
+
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $encoding = $null
+    $name = ''
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+        $encoding = New-Object System.Text.UTF8Encoding($true, $true)
+        $name = 'UTF-8 BOM'
+    } elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
+        $encoding = New-Object System.Text.UnicodeEncoding($false, $true, $true)
+        $name = 'UTF-16 LE'
+    } elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) {
+        $encoding = New-Object System.Text.UnicodeEncoding($true, $true, $true)
+        $name = 'UTF-16 BE'
+    } else {
+        try {
+            [void]$utf8NoBom.GetString($bytes)
+            $encoding = $utf8NoBom
+            $name = 'UTF-8 无 BOM'
+        } catch [System.Text.DecoderFallbackException] {
+            $encoding = [Text.Encoding]::Default
+            $name = '系统 ANSI (' + $encoding.WebName + ')'
+        }
+    }
+    $lines = @([IO.File]::ReadAllLines($Path, $encoding))
+    return [pscustomobject]@{ Exists = $true; Lines = $lines; Encoding = $encoding; EncodingName = $name }
+}
+
+function Write-TextFilePreservingEncoding {
+    param([string]$Path, [string[]]$Lines, [Text.Encoding]$Encoding)
+    if ($null -eq $Encoding) { $Encoding = New-Object System.Text.UTF8Encoding($false, $true) }
+    [IO.File]::WriteAllLines($Path, $Lines, $Encoding)
+}
+
 function Get-PrefLocaleSnapshot {
     param([string]$Path)
-    $fileExists = Test-Path -LiteralPath $Path
-    if (-not $fileExists) {
+    $textFile = Read-TextFilePreservingEncoding $Path
+    if (-not $textFile.Exists) {
         return [pscustomobject]@{ FileExists = $false; Present = $false; Line = ''; Value = '' }
     }
-    foreach ($line in @(Get-Content -LiteralPath $Path -ErrorAction Stop)) {
+    foreach ($line in @($textFile.Lines)) {
         if ($line -match '^\s*pref\.locale\s*=\s*(.*?)\s*$') {
             $value = $Matches[1].Trim().Trim('"').Trim("'")
             return [pscustomobject]@{ FileExists = $true; Present = $true; Line = $line; Value = $value }
@@ -293,10 +362,8 @@ function Get-PrefLocaleSnapshot {
 
 function Set-PrefLocaleSnapshot {
     param($Snapshot)
-    $existing = @()
-    if (Test-Path -LiteralPath $Script:PrefsFile) {
-        $existing = @(Get-Content -LiteralPath $Script:PrefsFile | Where-Object { $_ -notmatch '^\s*pref\.locale\s*=' })
-    }
+    $textFile = Read-TextFilePreservingEncoding $Script:PrefsFile
+    $existing = @($textFile.Lines | Where-Object { $_ -notmatch '^\s*pref\.locale\s*=' })
     if ([bool]$Snapshot.Present) {
         $line = [string]$Snapshot.Line
         if ([string]::IsNullOrWhiteSpace($line)) { $line = 'pref.locale = "' + [string]$Snapshot.Value + '"' }
@@ -309,7 +376,7 @@ function Set-PrefLocaleSnapshot {
     if (-not (Test-Path -LiteralPath $Script:AppDataVMware)) {
         New-Item -ItemType Directory -Path $Script:AppDataVMware -Force | Out-Null
     }
-    [IO.File]::WriteAllLines($Script:PrefsFile, [string[]]$existing, (New-Object System.Text.UTF8Encoding($false)))
+    Write-TextFilePreservingEncoding $Script:PrefsFile ([string[]]$existing) $textFile.Encoding
 }
 
 function Get-DirectoryFileManifest {
@@ -317,7 +384,7 @@ function Get-DirectoryFileManifest {
     if (-not (Test-Path -LiteralPath $Dir)) { return @() }
     $root = (Get-Item -LiteralPath $Dir).FullName.TrimEnd('\')
     $items = @()
-    foreach ($file in @(Get-ChildItem -LiteralPath $root -File -Recurse -ErrorAction Stop | Sort-Object FullName)) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $root -File -Recurse -Force -ErrorAction Stop | Sort-Object FullName)) {
         $relative = $file.FullName.Substring($root.Length).TrimStart('\')
         $items += [pscustomobject]@{
             path = $relative
@@ -329,15 +396,55 @@ function Get-DirectoryFileManifest {
 }
 
 function Test-DirectoryFileManifest {
-    param([string]$Dir, $Files)
-    if (-not (Test-Path -LiteralPath $Dir)) { return $false }
+    param([string]$Dir, $Files, [ref]$FailureReason, [switch]$AllowLegacyHiddenExtras)
+    if ($null -ne $FailureReason) { $FailureReason.Value = '' }
+    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) {
+        if ($null -ne $FailureReason) { $FailureReason.Value = "原始目录缺失: $Dir" }
+        return $false
+    }
     $expected = @($Files)
     $actual = @(Get-DirectoryFileManifest $Dir)
-    if ($actual.Count -ne $expected.Count) { return $false }
+    if ($actual.Count -ne $expected.Count) {
+        $legacyExtrasAreSafe = $false
+        if ($AllowLegacyHiddenExtras -and $actual.Count -gt $expected.Count) {
+            $legacyExtrasAreSafe = $true
+            $root = (Get-Item -LiteralPath $Dir -Force).FullName.TrimEnd('\')
+            foreach ($actualItem in $actual) {
+                if (@($expected | Where-Object { [string]$_.path -eq [string]$actualItem.path }).Count -gt 0) { continue }
+                $cursor = Join-Path $root ([string]$actualItem.path)
+                $isHiddenOrSystem = $false
+                while ($cursor -and -not $cursor.Equals($root, [StringComparison]::OrdinalIgnoreCase)) {
+                    $entry = Get-Item -LiteralPath $cursor -Force -ErrorAction SilentlyContinue
+                    if ($entry -and (($entry.Attributes -band [IO.FileAttributes]::Hidden) -or ($entry.Attributes -band [IO.FileAttributes]::System))) {
+                        $isHiddenOrSystem = $true
+                        break
+                    }
+                    $parent = Split-Path -Parent $cursor
+                    if ([string]::IsNullOrWhiteSpace($parent) -or $parent -eq $cursor) { break }
+                    $cursor = $parent
+                }
+                if (-not $isHiddenOrSystem) { $legacyExtrasAreSafe = $false; break }
+            }
+        }
+        if (-not $legacyExtrasAreSafe) {
+            if ($null -ne $FailureReason) { $FailureReason.Value = "文件数量不匹配（清单 $($expected.Count)，实际 $($actual.Count)）" }
+            return $false
+        }
+    }
     foreach ($item in $expected) {
         $match = $actual | Where-Object { $_.path -eq [string]$item.path } | Select-Object -First 1
-        if (-not $match) { return $false }
-        if ([long]$match.length -ne [long]$item.length -or [string]$match.sha256 -ne [string]$item.sha256) { return $false }
+        if (-not $match) {
+            if ($null -ne $FailureReason) { $FailureReason.Value = "文件缺失: $([string]$item.path)" }
+            return $false
+        }
+        if ([long]$match.length -ne [long]$item.length) {
+            if ($null -ne $FailureReason) { $FailureReason.Value = "文件大小不匹配: $([string]$item.path)（清单 $([long]$item.length)，实际 $([long]$match.length)）" }
+            return $false
+        }
+        if (-not ([string]$match.sha256).Equals([string]$item.sha256, [StringComparison]::OrdinalIgnoreCase)) {
+            if ($null -ne $FailureReason) { $FailureReason.Value = "文件 SHA-256 不匹配: $([string]$item.path)" }
+            return $false
+        }
     }
     return $true
 }
@@ -364,21 +471,55 @@ function Write-BackupManifest {
 }
 
 function Read-BackupManifest {
-    param([string]$BackupDir, [string]$ExpectedVmDir)
+    param([string]$BackupDir, [string]$ExpectedVmDir, [ref]$FailureReason)
+    if ($null -ne $FailureReason) { $FailureReason.Value = '' }
     $path = Join-Path $BackupDir $Script:ManifestName
-    if (-not (Test-Path -LiteralPath $path)) { return $null }
-    try { $manifest = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json }
-    catch { return $null }
-    if ([string]$manifest.toolId -ne $Script:ManifestId -or [int]$manifest.schemaVersion -ne 1) { return $null }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        if ($null -ne $FailureReason) { $FailureReason.Value = "备份清单缺失: $path" }
+        return $null
+    }
+    try { $json = [IO.File]::ReadAllText($path, (New-Object System.Text.UTF8Encoding($false, $true))) }
+    catch {
+        if ($null -ne $FailureReason) { $FailureReason.Value = '备份清单不是有效的 UTF-8 文本' }
+        return $null
+    }
+    try { $manifest = $json | ConvertFrom-Json }
+    catch {
+        if ($null -ne $FailureReason) { $FailureReason.Value = '备份清单 JSON 格式无效' }
+        return $null
+    }
+    if ([string]$manifest.toolId -ne $Script:ManifestId) {
+        if ($null -ne $FailureReason) { $FailureReason.Value = '备份清单工具标识错误' }
+        return $null
+    }
+    try { $schemaVersion = [int]$manifest.schemaVersion } catch { $schemaVersion = -1 }
+    if ($schemaVersion -ne 1) {
+        if ($null -ne $FailureReason) { $FailureReason.Value = "不支持的备份清单版本: $([string]$manifest.schemaVersion)" }
+        return $null
+    }
     if (-not [string]::IsNullOrWhiteSpace($ExpectedVmDir)) {
         $expected = $ExpectedVmDir.TrimEnd('\')
         $recorded = ([string]$manifest.vmwareDir).TrimEnd('\')
-        if (-not $recorded.Equals($expected, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+        if (-not $recorded.Equals($expected, [StringComparison]::OrdinalIgnoreCase)) {
+            if ($null -ne $FailureReason) { $FailureReason.Value = "安装路径不一致（清单: $recorded；当前: $expected）" }
+            return $null
+        }
     }
     if ([bool]$manifest.originalZhCnExists) {
         $originalDir = Join-Path $BackupDir 'original_zh_CN'
-        if (-not (Test-DirectoryFileManifest $originalDir $manifest.originalZhCnFiles)) { return $null }
+        $directoryReason = ''
+        $allowLegacyHiddenExtras = [string]$manifest.toolVersion -in @('1.2.2', '1.2.3')
+        if (-not (Test-DirectoryFileManifest $originalDir $manifest.originalZhCnFiles ([ref]$directoryReason) -AllowLegacyHiddenExtras:$allowLegacyHiddenExtras)) {
+            if ($null -ne $FailureReason) { $FailureReason.Value = "原始 zh_CN 校验失败: $directoryReason" }
+            return $null
+        }
+        if ($allowLegacyHiddenExtras) {
+            # v1.2.2/v1.2.3 枚举时未使用 -Force，可能只漏记隐藏/系统项；返回前在内存中补全，
+            # 使本次恢复也会对这些文件做大小与 SHA-256 校验，无需重建原始备份。
+            $manifest.originalZhCnFiles = @(Get-DirectoryFileManifest $originalDir)
+        }
     } elseif (Test-Path -LiteralPath (Join-Path $BackupDir 'original_zh_CN')) {
+        if ($null -ne $FailureReason) { $FailureReason.Value = '清单记录原始 zh_CN 不存在，但备份目录中存在该目录' }
         return $null
     }
     return $manifest
@@ -402,8 +543,9 @@ function New-PersistentBackup {
     param([string]$VmDir, [string]$VmVersion, [switch]$ForRestore)
     $fixed = Get-FixedBackupDir $VmDir
     if (Test-Path -LiteralPath $fixed) {
-        $existing = Read-BackupManifest $fixed $VmDir
-        if (-not $existing) { throw "固定备份目录损坏或清单无效: $fixed" }
+        $validationReason = ''
+        $existing = Read-BackupManifest $fixed $VmDir ([ref]$validationReason)
+        if (-not $existing) { throw "固定备份目录损坏或清单无效: $validationReason（$fixed）" }
         Write-Log "已复用原始备份: $fixed"
         Remove-LegacyBackups $VmDir
         return [pscustomobject]@{ Dir = $fixed; Manifest = $existing; Created = $false }
@@ -469,11 +611,16 @@ function New-PersistentBackup {
             })
         }
         Write-BackupManifest $temp $manifest
-        if (-not (Read-BackupManifest $temp $VmDir)) { throw '新备份校验失败。' }
+        $validationReason = ''
+        if (-not (Read-BackupManifest $temp $VmDir ([ref]$validationReason))) { throw "新备份校验失败: $validationReason" }
         Move-Item -LiteralPath $temp -Destination $fixed
         $temp = $null
-        $verified = Read-BackupManifest $fixed $VmDir
-        if (-not $verified) { throw '固定备份写入后校验失败。' }
+        $validationReason = ''
+        $verified = Read-BackupManifest $fixed $VmDir ([ref]$validationReason)
+        if (-not $verified) {
+            Remove-Item -LiteralPath $fixed -Recurse -Force -ErrorAction SilentlyContinue
+            throw "固定备份写入后校验失败: $validationReason"
+        }
         if ($migratedFrom) { Write-Log "已迁移旧备份 $migratedFrom -> $($Script:BackupDirName)" }
         else { Write-Log "已创建唯一原始备份 -> $fixed" }
         Remove-LegacyBackups $VmDir
@@ -514,9 +661,10 @@ function Invoke-Restore {
     }
 
     $fixed = Get-FixedBackupDir $VmDir
-    $manifest = if (Test-Path -LiteralPath $fixed) { Read-BackupManifest $fixed $VmDir } else { $null }
+    $validationReason = ''
+    $manifest = if (Test-Path -LiteralPath $fixed) { Read-BackupManifest $fixed $VmDir ([ref]$validationReason) } else { $null }
     if ((Test-Path -LiteralPath $fixed) -and -not $manifest) {
-        return "错误: 固定备份损坏或清单无效，为避免错误恢复已停止: $fixed"
+        return "错误: 固定备份损坏或清单无效，为避免错误恢复已停止: $validationReason（$fixed）"
     }
     if (-not $manifest -and @(Get-LegacyBackups $VmDir).Count -gt 0) {
         $backup = New-PersistentBackup $VmDir $vm.FileVersion -ForRestore
@@ -588,11 +736,12 @@ function Invoke-Restore {
 function Remove-PrefLocale {
     if (-not (Test-Path $Script:PrefsFile)) { return }
     try {
-        $lines = @(Get-Content $Script:PrefsFile | Where-Object { $_ -notmatch '^\s*pref\.locale\s*=' })
+        $textFile = Read-TextFilePreservingEncoding $Script:PrefsFile
+        $lines = @($textFile.Lines | Where-Object { $_ -notmatch '^\s*pref\.locale\s*=' })
         if ($lines.Count -eq 0) {
             Remove-Item $Script:PrefsFile -Force
         } else {
-            [IO.File]::WriteAllLines($Script:PrefsFile, $lines, (New-Object System.Text.UTF8Encoding($false)))
+            Write-TextFilePreservingEncoding $Script:PrefsFile ([string[]]$lines) $textFile.Encoding
         }
         Write-Log '已移除汉化工具写入的语言偏好。'
     } catch {
@@ -603,11 +752,11 @@ function Remove-PrefLocale {
 
 function Set-PrefLocale {
     param([string]$Locale)
-    if (-not (Test-Path $Script:PrefsFile)) {
+    $textFile = Read-TextFilePreservingEncoding $Script:PrefsFile
+    if (-not $textFile.Exists) {
         New-Item -ItemType Directory -Path $Script:AppDataVMware -Force | Out-Null
-        New-Item -ItemType File -Path $Script:PrefsFile -Force | Out-Null
     }
-    $lines = @(Get-Content $Script:PrefsFile)
+    $lines = @($textFile.Lines)
     $newLine = "pref.locale = `"$Locale`""
     $idx = -1
     for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -615,7 +764,7 @@ function Set-PrefLocale {
     }
     if ($idx -ge 0) { $lines[$idx] = $newLine } else { $lines += $newLine }
     try {
-        [IO.File]::WriteAllLines($Script:PrefsFile, $lines, (New-Object System.Text.UTF8Encoding($false)))
+        Write-TextFilePreservingEncoding $Script:PrefsFile ([string[]]$lines) $textFile.Encoding
         Write-Log "已写入语言偏好: $newLine"
     } catch {
         Write-Log "写入语言偏好失败: $($_.Exception.Message)"

@@ -95,10 +95,10 @@ function Get-B64Lines([byte[]]$bytes) {
 $header = @'
 @echo off
 setlocal EnableExtensions
-title VMware Workstation Hanhua Tool v1.2.3
+title VMware Workstation Hanhua Tool v1.2.4
 
 rem ============================================================
-rem  VMwareWorkstation One-Click Chinese Localization Tool v1.2.3
+rem  VMwareWorkstation One-Click Chinese Localization Tool v1.2.4
 rem  Copyright (C) 2026 Dylan37670
 rem  SPDX-License-Identifier: GPL-3.0-only
 rem  This tool is officially provided free of charge. Use the official repository.
